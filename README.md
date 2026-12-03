@@ -1,4 +1,4 @@
-# Sticky Notes
+# Smooth Sticky Notes
 
 Sticky notes for the KDE Plasma 6 desktop. Each note is a desktop widget (not a
 window), so it stays put across restarts and stays visible on "Peek at Desktop".
@@ -12,7 +12,7 @@ scripts/install.sh
 scripts/reload-plasma.sh
 ```
 
-Then right-click the desktop → **Add Widgets…** → **Sticky Note**.
+Then right-click the desktop → **Add Widgets…** → **Smooth Sticky Note**.
 
 ## Using it
 
@@ -99,3 +99,7 @@ native/tests/run-qml-tests.sh
 The QML tests drive the note card with real clicks and keys, on a throwaway
 config and vault. Neither suite records or plays real sound: they swap in fake
 programs that behave like pw-record and pw-play.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).

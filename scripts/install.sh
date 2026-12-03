@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds and installs Sticky Notes for the current user:
+# Builds and installs Smooth Sticky Notes for the current user:
 #   - StickyNotes.Core QML plugin → ~/.local/lib/qt6/qml
-#   - the "Sticky Note" desktop widget → ~/.local/share/plasma/plasmoids
+#   - the "Smooth Sticky Note" desktop widget → ~/.local/share/plasma/plasmoids
 # Then run scripts/reload-plasma.sh (Plasma caches QML and plugins).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -45,8 +45,8 @@ esac
 # --- widget ------------------------------------------------------------------
 if kpackagetool6 -t Plasma/Applet -s stickynotes.note >/dev/null 2>&1; then
     kpackagetool6 -t Plasma/Applet -u "$ROOT/applet" >/dev/null
-    echo "Upgraded the Sticky Note widget. Run scripts/reload-plasma.sh to load the new version."
+    echo "Upgraded the Smooth Sticky Note widget. Run scripts/reload-plasma.sh to load the new version."
 else
     kpackagetool6 -t Plasma/Applet -i "$ROOT/applet" >/dev/null
-    echo "Installed the Sticky Note widget. Run scripts/reload-plasma.sh, then add \"Sticky Note\" from the desktop's \"Add Widgets…\""
+    echo "Installed the Smooth Sticky Note widget. Run scripts/reload-plasma.sh, then add \"Smooth Sticky Note\" from the desktop's \"Add Widgets…\""
 fi
