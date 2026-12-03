@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Kayra"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "A sticky note on the desktop, saved as a Markdown file in your notes folder",
+        "Icon": "knotes",
+        "Id": "stickynotes.note",
+        "License": "GPL-3.0-or-later",
+        "Name": "Sticky Note",
+        "Version": "0.1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

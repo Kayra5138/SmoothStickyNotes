@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Builds and installs Sticky Notes for the current user:
+#   - StickyNotes.Core QML plugin → ~/.local/lib/qt6/qml
+#   - the "Sticky Note" desktop widget → ~/.local/share/plasma/plasmoids
+# Then run scripts/reload-plasma.sh (Plasma caches QML and plugins).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+QML_DIR="$HOME/.local/lib/qt6/qml"
+ENV_FILE="$HOME/.config/environment.d/50-stickynotes.conf"
+
+# --- native plugin -----------------------------------------------------------
+GENERATOR="Unix Makefiles"
+command -v ninja >/dev/null 2>&1 && GENERATOR="Ninja"
+[ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT/native" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$ROOT/build"
+QT_QPA_PLATFORM=offscreen "$ROOT/build/tst_notefile" -silent
+
+# plasmashell keeps the old .so mapped: never overwrite it in place. Copy each
+# file next to its destination, then rename over it (atomic, old inode survives).
+SRC="$ROOT/build/qml/StickyNotes/Core"
+DST="$QML_DIR/StickyNotes/Core"
+mkdir -p "$DST"
+for f in qmldir stickynotes_core.qmltypes libstickynotes_core.so; do
+    cp "$SRC/$f" "$DST/.$f.new"
+    mv -f "$DST/.$f.new" "$DST/$f"
+done
+echo "Installed StickyNotes.Core → $DST"
+
+# --- make plasmashell find it ------------------------------------------------
+# Another project may already put this folder on the path; only add it if not.
+if ! grep -qs "$QML_DIR" "$HOME"/.config/environment.d/*.conf; then
+    mkdir -p "$(dirname "$ENV_FILE")"
+    printf 'QML_IMPORT_PATH=%s${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}\n' "$QML_DIR" > "$ENV_FILE"
+    echo "Wrote $ENV_FILE (applies to new logins)"
+fi
+case ":$(systemctl --user show-environment | sed -n 's/^QML_IMPORT_PATH=//p'):" in
+    *":$QML_DIR:"*) ;;
+    *)
+        systemctl --user set-environment "QML_IMPORT_PATH=$QML_DIR"
+        echo "Set QML_IMPORT_PATH for this session's user services"
+        ;;
+esac
+
+# --- widget ------------------------------------------------------------------
+if kpackagetool6 -t Plasma/Applet -s stickynotes.note >/dev/null 2>&1; then
+    kpackagetool6 -t Plasma/Applet -u "$ROOT/applet" >/dev/null
+    echo "Upgraded the Sticky Note widget. Run scripts/reload-plasma.sh to load the new version."
+else
+    kpackagetool6 -t Plasma/Applet -i "$ROOT/applet" >/dev/null
+    echo "Installed the Sticky Note widget. Run scripts/reload-plasma.sh, then add \"Sticky Note\" from the desktop's \"Add Widgets…\""
+fi
