@@ -22,6 +22,7 @@ Item {
     readonly property bool checked: isTask && modelData.checked
     readonly property bool hasMarker: isTask || type === "bullet"
     readonly property bool isQuote: type === "quote"
+    readonly property bool isAttachment: type === "image" || type === "audio" || type === "file"
     readonly property real headingScale: type !== "heading" ? 1 : modelData.level === 1 ? 1.3 : modelData.level === 2 ? 1.15 : 1.0
     readonly property real topGap: modelData.gap ? Kirigami.Units.largeSpacing : (type === "heading" && modelData.line > 0 ? Kirigami.Units.smallSpacing : 0)
     readonly property real lineHeight: metrics.height
@@ -31,7 +32,9 @@ Item {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
 
-    implicitHeight: topGap + Math.max(content.implicitHeight, lineHeight)
+    // Attachments get a little air above and below
+    readonly property real attachmentPad: isAttachment ? Kirigami.Units.smallSpacing : 0
+    implicitHeight: topGap + (isAttachment ? attachment.implicitHeight + attachmentPad * 2 : Math.max(content.implicitHeight, lineHeight))
 
     FontMetrics {
         id: metrics
@@ -128,13 +131,45 @@ Item {
         color: block.withAlpha(block.ink, 0.3)
     }
 
+    // A picture, a voice note or a file, on its own line
+    Loader {
+        id: attachment
+        active: block.isAttachment
+        y: block.topGap + block.attachmentPad
+        width: block.width
+        sourceComponent: block.type === "image" ? imageEmbed : block.type === "audio" ? audioEmbed : fileEmbed
+    }
+    Component {
+        id: imageEmbed
+        EmbedImage {
+            target: block.modelData.target
+            requestedWidth: block.modelData.width
+            ink: block.ink
+        }
+    }
+    Component {
+        id: audioEmbed
+        EmbedAudio {
+            target: block.modelData.target
+            ink: block.ink
+        }
+    }
+    Component {
+        id: fileEmbed
+        EmbedFile {
+            target: block.modelData.target
+            ink: block.ink
+        }
+    }
+
     Text {
         id: content
+        visible: !block.isAttachment
         x: marker.x + block.markerWidth + (block.isQuote ? Math.round(Kirigami.Units.gridUnit * 0.7) : 0)
         y: block.topGap
         width: block.width - x
         textFormat: Text.MarkdownText
-        text: block.modelData.markdown
+        text: block.modelData.markdown ?? ""
         wrapMode: Text.Wrap
         color: block.checked ? block.withAlpha(block.ink, 0.5) : (block.isQuote ? block.withAlpha(block.ink, 0.75) : block.ink)
         linkColor: block.accent

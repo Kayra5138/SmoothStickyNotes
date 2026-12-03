@@ -25,9 +25,19 @@ Then right-click the desktop → **Add Widgets…** → **Sticky Note**.
 - Hover the note for its top strip: the note's name (click to rename it), the
   note list (search, open another note here, or start a new one) and the color.
 - Line breaks show as line breaks, as in Obsidian. `[[links]]` show as their
-  text; embeds (`![[…]]`) are not shown yet.
+  text.
+- Attachments, as in Obsidian: drop files on a note, or paste a picture or
+  copied files with Ctrl+V while editing. They are copied into the vault's
+  attachment folder (Obsidian's "attachmentFolderPath", `_ekler` in Emporio)
+  and linked as `![[name]]` on a line of their own. Pictures show in the note
+  (click to open), sound gets a small player, other files a chip that opens
+  them. A link to a file that isn't there (yet: Syncthing may still be
+  bringing it) says so and looks again every few seconds.
+- The microphone on the top strip records a voice note (`Voice note <date>
+  <time>.mp3`, mono MP3); stop attaches it, the bin discards it.
 
-Needs: cmake, ninja (optional), Qt 6 (Core, Qml, Test), Plasma 6.
+Needs: cmake, ninja (optional), Qt 6 (Core, Gui, Qml, Quick, Test), Plasma 6,
+PipeWire (`pw-record`, `pw-play`); ffmpeg for playing any format and seeking.
 
 ## How it works
 
@@ -44,6 +54,12 @@ Needs: cmake, ninja (optional), Qt 6 (Core, Qml, Test), Plasma 6.
     (headings, checkboxes, bullets, quotes, other Markdown) and does the list
     editing; `MarkdownHighlighter` colors the raw text while editing.
   - `NoteListModel` lists the folder's notes for the note list.
+  - `Vault` finds the Obsidian vault, its attachment folder and the file an
+    embed points to, and copies dropped or pasted files in.
+  - `Recorder` and `AudioPlayer` run `pw-record`, and `ffmpeg` piped into
+    `pw-play`, as separate processes: no audio code runs inside plasmashell.
+    `ffprobe` gives the length. Without ffmpeg, `pw-play` plays the file
+    itself (no seeking, fewer formats).
   - `NoteStore` holds the notes folder shared by all notes
     (`~/.config/stickynotesrc`, key `Folder`, default
     `~/Desktop/Emporio/stickynotes`) and creates new note files.
@@ -81,4 +97,5 @@ native/tests/run-qml-tests.sh
 ```
 
 The QML tests drive the note card with real clicks and keys, on a throwaway
-config and notes folder.
+config and vault. Neither suite records or plays real sound: they swap in fake
+programs that behave like pw-record and pw-play.

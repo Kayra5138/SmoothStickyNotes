@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import StickyNotes.Core
 import "../../../applet/contents/ui" as UI
+import "../../../applet/contents/ui/Time.js" as Time
 
 // The note card driven with real mouse and key events, on a scratch folder
 // (run-qml-tests.sh points the notes folder there).
@@ -209,6 +210,95 @@ Item {
             verify(card.renameError.indexOf("already") >= 0, card.renameError);
             compare(note.fileName, "list.md");
             card.renameError = "";
+        }
+
+
+        // --- attachments (run-qml-tests.sh makes the vault) ---------------
+        readonly property string vault: NoteStore.folder.replace(/\/stickynotes$/, "")
+        readonly property string bin: vault.replace(/\/vault$/, "/bin")
+
+        function showBody(text) {
+            note.body = text;
+            note.save();
+            // the new blocks, not the old ones on their way out
+            const want = JSON.stringify(card.blocks);
+            tryVerify(() => JSON.stringify(blocks().map(b => b.modelData)) === want);
+            waitForRendering(card);
+        }
+
+        function test_image_shows() {
+            showBody("![[red.png]]\ntext under");
+            const b = blocks();
+            compare(b[0].type, "image");
+            const loader = b[0].children.find(c => c.sourceComponent !== undefined && c.active);
+            verify(loader && loader.item, "image loaded");
+            compare(loader.item.path, vault + "/_ekler/red.png");
+            compare(loader.item.shownWidth, 40); // its own size, narrower than the note
+            compare(loader.item.implicitHeight, 20);
+            verify(b[1].y >= b[0].y + 20);
+        }
+
+        function test_missing_attachment_says_so() {
+            showBody("![[not-here.png]]");
+            const loader = blocks()[0].children.find(c => c.sourceComponent !== undefined && c.active);
+            compare(loader.item.path, "");
+            compare(loader.item.broken, true);
+        }
+
+        function test_audio_plays() {
+            if (Vault.resolve("tone.mp3", NoteStore.folder) === "")
+                skip("needs ffmpeg");
+            showBody("![[tone.mp3]]");
+            const player = find(card, "player");
+            verify(player);
+            player.output = bin + "/fake-play";
+            tryVerify(() => player.duration > 900);
+            mouseClick(find(card, "playButton"));
+            verify(player.playing);
+            tryVerify(() => player.position > 100);
+            mouseClick(find(card, "playButton"));
+            verify(!player.playing);
+            verify(!card.editing); // the player is not a place to type
+        }
+
+        function test_record_voice_note() {
+            const rec = find(card, "recorder");
+            rec.program = bin + "/fake-record";
+            rec.scratchFolder = vault.replace(/\/vault$/, "/scratch");
+            showBody("Shopping");
+            mouseClick(find(card, "recordButton"));
+            tryVerify(() => rec.recording);
+            tryVerify(() => rec.elapsed >= 250);
+            mouseClick(find(card, "stopRecording"));
+            tryVerify(() => /\n!\[\[Voice note [^\]]+\.mp3\]\]$/.test(note.body), 3000, note.body);
+            compare(note.dirty, false);
+            const name = note.body.match(/!\[\[(.+)\]\]/)[1];
+            verify(Vault.resolve(name, NoteStore.folder).indexOf("/_ekler/") > 0);
+            tryVerify(() => blocks().length === 2 && blocks()[1].type === "audio");
+
+            // discarded: nothing added
+            mouseClick(find(card, "recordButton"));
+            tryVerify(() => rec.recording);
+            mouseClick(find(card, "discardRecording"));
+            tryVerify(() => !rec.recording);
+            wait(100);
+            compare(note.body.split("![[").length, 2);
+        }
+
+        function test_time_format() {
+            compare(Time.format(0), "0:00");
+            compare(Time.format(65000), "1:05");
+            compare(Time.format(3723000), "1:02:03");
+        }
+
+        function test_insert_while_editing() {
+            showBody("one\n\ntwo");
+            mouseClick(blocks()[0], 5, 5); // the end of "one"
+            tryCompare(card, "editing", true);
+            card.insertEmbeds(["![[red.png]]"]);
+            compare(note.body, "one\n![[red.png]]\n\ntwo");
+            keyClick(Qt.Key_Escape);
+            compare(note.dirty, false);
         }
 
         function test_picker_new_note() {

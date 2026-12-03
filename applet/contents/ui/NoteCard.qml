@@ -3,6 +3,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import StickyNotes.Core
+import "Time.js" as Time
 
 // The note itself: a sheet of paper with a thin top strip (title, note
 // picker, color), messages when something needs a decision, and the text.
@@ -14,6 +15,8 @@ Item {
     property NoteFile note
     property string createError
     property string renameError
+    // Trouble attaching or recording, until dismissed
+    property string attachError
     signal retryCreate()
     signal openNote(string fileName)
     signal newNote()
@@ -48,7 +51,7 @@ Item {
     // The next note that loads opens in the editor (a new note)
     property bool editOnLoad: false
     readonly property var blocks: !editing && note ? MarkdownTools.blocks(note.body) : []
-    readonly property bool active: hover.hovered || colorPopup.opened || picker.opened || titleField.activeFocus
+    readonly property bool active: hover.hovered || colorPopup.opened || picker.opened || titleField.activeFocus || recorder.recording
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
@@ -71,6 +74,30 @@ Item {
         editor.cursorPosition = Math.max(0, Math.min(position, editor.length));
     }
 
+    // Puts "![[…]]" lines into the note: under the cursor's line while
+    // editing, otherwise at the end
+    function insertEmbeds(embeds) {
+        if (!note || !embeds || embeds.length === 0)
+            return;
+        const lines = embeds.join("\n");
+        if (editing) {
+            const pos = editor.cursorPosition;
+            const end = editor.lineEnd(pos);
+            const text = (editor.lineStart(pos) === end ? "" : "\n") + lines;
+            editor.insert(end, text);
+            editor.cursorPosition = end + text.length;
+            return;
+        }
+        const body = note.body;
+        note.body = body + (body === "" || body.endsWith("\n") ? "" : "\n") + lines;
+        note.save();
+    }
+
+    function attach(result) {
+        insertEmbeds(result.embeds);
+        attachError = result.error;
+    }
+
     function startRename() {
         if (!note || note.status !== NoteFile.Ready)
             return;
@@ -82,6 +109,34 @@ Item {
 
     HoverHandler {
         id: hover
+    }
+
+    Recorder {
+        id: recorder
+        objectName: "recorder"
+        onFinished: embed => card.insertEmbeds([embed])
+        onErrorChanged: {
+            if (error !== "")
+                card.attachError = error;
+        }
+    }
+
+    // Files dropped on the note are attached to it
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        z: 1 // above the editor, which would take a drop as text
+        enabled: card.note !== null && card.note.status === NoteFile.Ready
+        onEntered: drag => {
+            let local = false;
+            for (let i = 0; i < drag.urls.length; ++i)
+                local = local || String(drag.urls[i]).startsWith("file:");
+            drag.accepted = local;
+        }
+        onDropped: drop => {
+            card.attach(Vault.importFiles(drop.urls, NoteStore.folder));
+            drop.accept(Qt.CopyAction);
+        }
     }
 
     Kirigami.ShadowedRectangle {
@@ -137,8 +192,54 @@ Item {
                         QQC2.ToolTip.text: card.note ? "Syncthing made a conflict copy of this note:\n" + card.note.syncConflicts.join("\n") : ""
                     }
 
+                    // Recording: the strip becomes the recorder's controls
+                    RowLayout {
+                        visible: recorder.recording
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing * 2
+
+                        Rectangle {
+                            readonly property real d: Math.round(Kirigami.Units.gridUnit * 0.5)
+                            Layout.preferredWidth: d
+                            Layout.preferredHeight: d
+                            radius: d / 2
+                            color: "#e5484d"
+                            SequentialAnimation on opacity {
+                                running: recorder.recording
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: Time.format(recorder.elapsed)
+                            font.family: Kirigami.Theme.smallFont.family
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            font.features: { "tnum": 1 }
+                            color: card.ink
+                        }
+                        StripButton {
+                            objectName: "discardRecording"
+                            iconName: "edit-delete"
+                            ink: card.ink
+                            shown: true
+                            toolTip: "Discard"
+                            onClicked: recorder.cancel()
+                        }
+                        StripButton {
+                            objectName: "stopRecording"
+                            iconName: "media-playback-stop"
+                            ink: card.ink
+                            shown: true
+                            toolTip: "Stop and attach"
+                            onClicked: recorder.stop()
+                        }
+                    }
+
                     // The note's name: click to rename
                     Item {
+                        visible: !recorder.recording
                         Layout.fillWidth: true
                         Layout.fillHeight: true
 
@@ -214,7 +315,19 @@ Item {
                     }
 
                     StripButton {
+                        objectName: "recordButton"
+                        visible: !recorder.recording
+                        iconName: "audio-input-microphone"
+                        ink: card.ink
+                        shown: card.active
+                        enabled: card.note !== null && card.note.status === NoteFile.Ready
+                        toolTip: "Record a voice note"
+                        onClicked: recorder.start(NoteStore.folder)
+                    }
+
+                    StripButton {
                         objectName: "notesButton"
+                        visible: !recorder.recording
                         iconName: "view-list-details"
                         ink: card.ink
                         shown: card.active
@@ -246,6 +359,7 @@ Item {
 
                     QQC2.AbstractButton {
                         id: colorButton
+                        visible: !recorder.recording
                         Layout.preferredWidth: Kirigami.Units.gridUnit
                         Layout.preferredHeight: Kirigami.Units.gridUnit
                         opacity: card.active ? 1 : 0
@@ -298,6 +412,19 @@ Item {
             }
 
             // --- things that need a decision ---------------------------------
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                Layout.margins: Kirigami.Units.smallSpacing
+                visible: card.attachError !== ""
+                type: Kirigami.MessageType.Error
+                text: card.attachError
+                showCloseButton: true
+                onVisibleChanged: {
+                    if (!visible)
+                        card.attachError = "";
+                }
+            }
+
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
                 Layout.margins: Kirigami.Units.smallSpacing
@@ -475,6 +602,13 @@ Item {
                         card.editing = false;
                     }
                     Keys.onEscapePressed: focus = false
+                    // Ctrl+V with a picture or copied files attaches them
+                    Keys.onPressed: event => {
+                        if (event.matches(StandardKey.Paste) && Vault.clipboardHasAttachment()) {
+                            card.attach(Vault.pasteFromClipboard(NoteStore.folder));
+                            event.accepted = true;
+                        }
+                    }
                     Keys.onReturnPressed: event => onReturn(event)
                     Keys.onEnterPressed: event => onReturn(event)
 
@@ -544,6 +678,23 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // Where dropped files will land
+    Rectangle {
+        anchors.fill: sheet
+        visible: drop.containsDrag
+        radius: card.radius
+        color: card.withAlpha(card.accent, 0.12)
+        border.width: 2
+        border.color: card.accent
+
+        Text {
+            anchors.centerIn: parent
+            text: "Drop to attach"
+            font: Kirigami.Theme.defaultFont
+            color: card.ink
         }
     }
 }

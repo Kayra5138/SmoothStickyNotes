@@ -11,12 +11,14 @@
 namespace Markdown {
 
 // The note split into blocks for the formatted view. Each block is a map:
-//   type      "heading" | "task" | "bullet" | "quote" | "text"
+//   type      "heading" | "task" | "bullet" | "quote" | "text", or an
+//             attachment alone on its line: "image" | "audio" | "file"
 //   markdown  the block's content (task/bullet/quote: without the marker)
 //   level     heading level 1–6
 //   indent    nesting level of a task/bullet (0 = top)
 //   marker    a bullet's marker as shown ("•", "1.")
 //   checked   task state
+//   target    an attachment's link target; width its "|300" size, or 0
 //   line      first source line; endLine last source line
 //   endOffset character offset of the end of the block's last line
 //   gap       a blank line separates it from the block before
