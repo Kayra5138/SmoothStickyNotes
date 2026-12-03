@@ -21,6 +21,7 @@ set(BACKEND_SOURCES
     src/recorder.h src/recorder.cpp
     src/audioplayer.h src/audioplayer.cpp
     src/mdline.h src/mdline.cpp
+    src/noteeditor.h src/noteeditor.cpp
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------
@@ -48,3 +49,8 @@ qt_add_executable(tst_mdline tests/tst_mdline.cpp src/mdline.h src/mdline.cpp)
 target_include_directories(tst_mdline PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(tst_mdline PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME tst_mdline COMMAND tst_mdline)
+
+qt_add_executable(tst_noteeditor tests/tst_noteeditor.cpp ${BACKEND_SOURCES})
+target_include_directories(tst_noteeditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tst_noteeditor PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+add_test(NAME tst_noteeditor COMMAND tst_noteeditor)
