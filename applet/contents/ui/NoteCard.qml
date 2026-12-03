@@ -6,9 +6,9 @@ import StickyNotes.Core
 import "Time.js" as Time
 
 // The note itself: a sheet of paper with a thin top strip (title, note
-// picker, color), messages when something needs a decision, and the text.
-// The text is shown formatted; clicking it switches to the raw Markdown, and
-// leaving the editor (Esc, or clicking elsewhere) switches back.
+// picker, color), messages when something needs a decision, and the text,
+// always shown as it looks and edited right there. Formats come from the
+// format bar or shortcuts, never from typed markers.
 Item {
     id: card
 
@@ -46,12 +46,22 @@ Item {
     readonly property int radius: Kirigami.Units.cornerRadius * 2
     readonly property real textMargin: Math.round(Kirigami.Units.gridUnit * 0.75)
 
-    // Raw Markdown in the editor, or the formatted view
-    property bool editing: false
-    // The next note that loads opens in the editor (a new note)
+    // The next note that loads gets the cursor (a new note)
     property bool editOnLoad: false
-    readonly property var blocks: !editing && note ? MarkdownTools.blocks(note.body) : []
+    // The note the editor holds; its changes go back only to that one
+    property string loadedPath: ""
+    readonly property bool writing: editor.activeFocus || linkEditor.opened || formatBar.menuOpen
     readonly property bool active: hover.hovered || colorPopup.opened || picker.opened || titleField.activeFocus || recorder.recording
+    // Formats where the cursor is, for the format bar
+    // (revision: asked again after every change)
+    readonly property var looks: noteEditor.revision >= 0 ? noteEditor.stateAt(editor.cursorPosition) : ({})
+    // The link the cursor is on, if any (for the link card)
+    readonly property var linkHere: {
+        if (noteEditor.revision < 0 || !editor.activeFocus || editor.selectionStart !== editor.selectionEnd)
+            return null;
+        const l = noteEditor.linkAt(editor.cursorPosition);
+        return l.url !== undefined ? l : null;
+    }
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
@@ -65,32 +75,110 @@ Item {
         return Qt.rgba(themeBackground.r, themeBackground.g, themeBackground.b, 1);
     }
 
-    function editAt(position) {
-        if (!note || note.status === NoteFile.Idle)
+    // The note into the editor: when it opens, and when its file changed
+    // elsewhere (not for our own saves coming back)
+    function loadNote() {
+        if (!note)
             return;
-        editing = true;
-        editor.pull();
-        editor.forceActiveFocus();
-        editor.cursorPosition = Math.max(0, Math.min(position, editor.length));
+        if (loadedPath === note.path && note.body === noteEditor.markdown())
+            return;
+        const keep = editor.cursorPosition;
+        noteEditor.load(note.body);
+        loadedPath = note.path;
+        editor.cursorPosition = Math.min(keep, editor.length);
+        if (editOnLoad) {
+            editOnLoad = false;
+            editor.forceActiveFocus();
+            editor.cursorPosition = editor.length;
+        }
     }
 
-    // Puts "![[…]]" lines into the note: under the cursor's line while
-    // editing, otherwise at the end
+    // Attachments ("![[…]]") on lines of their own: under the cursor's line
+    // while writing, otherwise at the end
     function insertEmbeds(embeds) {
         if (!note || !embeds || embeds.length === 0)
             return;
-        const lines = embeds.join("\n");
-        if (editing) {
-            const pos = editor.cursorPosition;
-            const end = editor.lineEnd(pos);
-            const text = (editor.lineStart(pos) === end ? "" : "\n") + lines;
-            editor.insert(end, text);
-            editor.cursorPosition = end + text.length;
+        const at = editor.activeFocus ? editor.cursorPosition : editor.length;
+        editor.cursorPosition = noteEditor.insertEmbeds(at, embeds);
+        note.save();
+    }
+
+    function applyFormat(format) {
+        noteEditor.toggleFormat(editor.selectionStart, editor.selectionEnd, format);
+    }
+
+    function applyBlockType(type) {
+        noteEditor.setBlockType(editor.selectionStart, editor.selectionEnd, type);
+    }
+
+    function editLink() {
+        const l = noteEditor.linkAt(editor.cursorPosition);
+        const hasLink = l.url !== undefined && editor.selectionStart === editor.selectionEnd;
+        linkEditor.start = hasLink ? l.start : editor.selectionStart;
+        linkEditor.end = hasLink ? l.end : editor.selectionEnd;
+        linkEditor.initial = hasLink ? l.href : "";
+        linkEditor.open();
+    }
+
+    // Keys the editor handles itself; the rest go to the text edit
+    function handleKey(event) {
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        const shift = event.modifiers & Qt.ShiftModifier;
+        const s = editor.selectionStart, e = editor.selectionEnd, pos = editor.cursorPosition;
+        let to = -1;
+        if (event.matches(StandardKey.Paste) && Vault.clipboardHasAttachment()) {
+            attach(Vault.pasteFromClipboard(NoteStore.folder));
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (ctrl) {
+                noteEditor.toggleTasks(s, e);
+            } else {
+                to = noteEditor.returnPressed(s, e, shift);
+                if (to < 0)
+                    return;
+            }
+        } else if (event.key === Qt.Key_Backspace && !ctrl) {
+            to = noteEditor.backspacePressed(s, e);
+            if (to < 0)
+                return;
+        } else if (event.key === Qt.Key_Delete && !ctrl) {
+            to = noteEditor.deletePressed(s, e);
+            if (to < 0)
+                return;
+        } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            noteEditor.indent(s, e, event.key === Qt.Key_Backtab || shift ? -1 : 1);
+        } else if (event.key === Qt.Key_Escape) {
+            editor.focus = false;
+        } else if (ctrl && !shift && event.key === Qt.Key_B) {
+            applyFormat(NoteEditor.Bold);
+        } else if (ctrl && !shift && event.key === Qt.Key_I) {
+            applyFormat(NoteEditor.Italic);
+        } else if (ctrl && !shift && event.key === Qt.Key_E) {
+            applyFormat(NoteEditor.Code);
+        } else if (ctrl && shift && event.key === Qt.Key_X) {
+            applyFormat(NoteEditor.Strike);
+        } else if (ctrl && shift && event.key === Qt.Key_H) {
+            applyFormat(NoteEditor.Highlight);
+        } else if (ctrl && !shift && event.key === Qt.Key_K) {
+            editLink();
+        } else if (ctrl && !shift && event.key >= Qt.Key_1 && event.key <= Qt.Key_3) {
+            applyBlockType("h" + (event.key - Qt.Key_0));
+        } else if (ctrl && !shift && event.key === Qt.Key_0) {
+            applyBlockType("paragraph");
+        } else if (!ctrl && event.text.length > 0 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
+            // typing: never into an attachment's line, never stretching a link
+            if (s === e && noteEditor.isEmbedLine(pos)) {
+                editor.cursorPosition = noteEditor.lineAfterEmbed(pos);
+                return;
+            }
+            if (s !== e || !noteEditor.ownsTyping(pos))
+                return;
+            to = noteEditor.insertText(pos, pos, event.text);
+        } else {
             return;
         }
-        const body = note.body;
-        note.body = body + (body === "" || body.endsWith("\n") ? "" : "\n") + lines;
-        note.save();
+        if (to >= 0)
+            editor.cursorPosition = to;
+        event.accepted = true;
     }
 
     function attach(result) {
@@ -495,80 +583,22 @@ Item {
                 }
             }
 
-            // --- the text, formatted ------------------------------------------
+            // --- the text --------------------------------------------------
             QQC2.ScrollView {
-                id: viewScroll
+                id: scroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !card.editing
-                QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
-                contentWidth: availableWidth
-
-                Item {
-                    width: viewScroll.availableWidth
-                    // The scrolled size is the text's; the item also covers the
-                    // empty space below it, for clicks (not via implicitHeight:
-                    // that would loop through the scrollbar's width)
-                    implicitHeight: blockColumn.implicitHeight + blockColumn.y + card.textMargin
-                    height: Math.max(implicitHeight, viewScroll.availableHeight)
-
-                    // Empty space below the text: edit at the end
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.IBeamCursor
-                        onClicked: card.editAt(card.note ? card.note.body.length : 0)
-                    }
-
-                    Text {
-                        x: card.textMargin
-                        y: blockColumn.y
-                        visible: card.blocks.length === 0
-                        text: "Write something…"
-                        font: Kirigami.Theme.defaultFont
-                        color: card.withAlpha(card.ink, 0.45)
-                    }
-
-                    Column {
-                        id: blockColumn
-                        x: card.textMargin
-                        y: Kirigami.Units.smallSpacing * 2
-                        width: parent.width - card.textMargin * 2
-                        spacing: Math.round(Kirigami.Units.smallSpacing / 2)
-
-                        Repeater {
-                            model: card.blocks
-
-                            delegate: NoteBlock {
-                                width: blockColumn.width
-                                ink: card.ink
-                                accent: card.accent
-                                checkInk: card.glass ? Kirigami.Theme.backgroundColor : card.paper
-                                onToggle: line => card.note.toggleTask(line)
-                                onEdit: offset => card.editAt(offset)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // --- the text, raw ------------------------------------------------
-            QQC2.ScrollView {
-                id: editScroll
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: card.editing
                 QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
 
                 QQC2.TextArea {
                     id: editor
                     objectName: "editor"
 
-                    property bool syncing: false
-
                     background: null
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
+                    persistentSelection: true // the format bar acts on it
                     font: Kirigami.Theme.defaultFont
                     color: card.ink
                     placeholderText: "Write something…"
@@ -581,103 +611,232 @@ Item {
                     bottomPadding: card.textMargin
                     enabled: card.note && card.note.status !== NoteFile.Idle
 
-                    MarkdownHighlighter {
+                    NoteEditor {
+                        id: noteEditor
+                        objectName: "noteEditor"
                         document: editor.textDocument
+                        notesFolder: NoteStore.folder
+                        textWidth: Math.max(1, editor.width - editor.leftPadding - editor.rightPadding)
+                        unit: Kirigami.Units.gridUnit
                         ink: card.ink
                         accent: card.accent
+                        onEdited: body => {
+                            if (card.note && card.loadedPath === card.note.path)
+                                card.note.body = body;
+                        }
                     }
 
-                    // Only typing changes the note: the document also reports
-                    // "changes" when it is merely recolored (highlighter), and
-                    // then this text may be stale
-                    onTextChanged: {
-                        if (!syncing && card.editing && card.note)
-                            card.note.body = text;
-                    }
                     onActiveFocusChanged: {
-                        if (activeFocus)
-                            return;
-                        if (card.note)
+                        if (!activeFocus && card.note)
                             card.note.save();
-                        card.editing = false;
                     }
-                    Keys.onEscapePressed: focus = false
-                    // Ctrl+V with a picture or copied files attaches them
-                    Keys.onPressed: event => {
-                        if (event.matches(StandardKey.Paste) && Vault.clipboardHasAttachment()) {
-                            card.attach(Vault.pasteFromClipboard(NoteStore.folder));
-                            event.accepted = true;
-                        }
-                    }
-                    Keys.onReturnPressed: event => onReturn(event)
-                    Keys.onEnterPressed: event => onReturn(event)
+                    Keys.onPressed: event => card.handleKey(event)
 
-                    function lineStart(pos) {
-                        return text.lastIndexOf("\n", pos - 1) + 1;
-                    }
-                    function lineEnd(pos) {
-                        const e = text.indexOf("\n", pos);
-                        return e < 0 ? text.length : e;
+                    // checkboxes, bullets, numbers, quote bars, code backgrounds
+                    Repeater {
+                        model: noteEditor.decorations
+                        delegate: Decoration {
+                            ink: card.ink
+                            paper: card.glass ? Kirigami.Theme.backgroundColor : card.paper
+                            offsetX: editor.leftPadding
+                            offsetY: editor.topPadding
+                            onToggle: block => noteEditor.toggleCheck(block)
+                        }
                     }
 
-                    // Enter continues a list or quote, Enter on an empty item
-                    // ends it; Ctrl+Enter turns the line into a task or ticks it
-                    function onReturn(event) {
-                        if (event.modifiers & Qt.ControlModifier) {
-                            cycleTask();
-                            return;
+                    // attachments, in the space their lines make
+                    Repeater {
+                        model: noteEditor.attachments
+                        delegate: Loader {
+                            id: att
+                            required property var model
+                            x: editor.leftPadding + model.x
+                            y: editor.topPadding + model.y
+                            width: model.width
+                            height: model.height
+                            z: 1
+                            readonly property bool selected: editor.activeFocus && editor.selectionStart === editor.selectionEnd
+                                && (editor.cursorPosition === model.position || editor.cursorPosition === model.position + 1)
+                            sourceComponent: model.embedKind === "image" ? imageEmbed : model.embedKind === "audio" ? audioEmbed : fileEmbed
+
+                            Component {
+                                id: imageEmbed
+                                EmbedImage {
+                                    target: att.model.target
+                                    path: att.model.path
+                                    ink: card.ink
+                                }
+                            }
+                            Component {
+                                id: audioEmbed
+                                EmbedAudio {
+                                    target: att.model.target
+                                    path: att.model.path
+                                    ink: card.ink
+                                }
+                            }
+                            Component {
+                                id: fileEmbed
+                                EmbedFile {
+                                    target: att.model.target
+                                    path: att.model.path
+                                    ink: card.ink
+                                }
+                            }
+
+                            // the attachment is selected: Backspace or Delete removes it
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -2
+                                visible: att.selected
+                                color: "transparent"
+                                radius: Kirigami.Units.cornerRadius
+                                border.width: 2
+                                border.color: card.accent
+                            }
                         }
-                        if ((event.modifiers & Qt.ShiftModifier) || selectedText !== "") {
-                            event.accepted = false;
-                            return;
-                        }
-                        const pos = cursorPosition;
-                        const c = MarkdownTools.continuation(text.slice(lineStart(pos), pos));
-                        if (c.insert !== undefined) {
-                            insert(pos, c.insert);
-                            cursorPosition = pos + c.insert.length;
-                        } else if (c.remove !== undefined) {
-                            remove(pos - c.remove, pos);
-                        } else {
-                            event.accepted = false;
-                        }
-                    }
-                    function cycleTask() {
-                        const pos = cursorPosition;
-                        const s = lineStart(pos);
-                        const e = lineEnd(pos);
-                        const line = text.slice(s, e);
-                        const changed = MarkdownTools.cycleTask(line);
-                        if (changed === line)
-                            return;
-                        remove(s, e);
-                        insert(s, changed);
-                        cursorPosition = Math.max(s, Math.min(s + changed.length, pos + changed.length - line.length));
                     }
 
-                    function pull() {
-                        if (!card.note || text === card.note.body)
-                            return;
-                        syncing = true;
-                        const pos = cursorPosition;
-                        text = card.note.body;
-                        cursorPosition = Math.min(pos, length);
-                        syncing = false;
-                    }
-                    Component.onCompleted: pull()
+                    Component.onCompleted: card.loadNote()
 
                     Connections {
                         target: card.note
                         function onReloaded() {
-                            editor.pull();
-                            if (card.editOnLoad) {
-                                card.editOnLoad = false;
-                                card.editAt(editor.length);
-                            }
+                            card.loadNote();
                         }
                     }
                 }
             }
+
+            // --- formats, while writing ------------------------------------
+            FormatBar {
+                id: formatBar
+                objectName: "formatBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: card.writing ? implicitHeight : 0
+                visible: Layout.preferredHeight > 0
+                looks: card.looks
+                ink: card.ink
+                onFormat: f => card.applyFormat(f)
+                onBlockType: t => card.applyBlockType(t)
+                onLink: card.editLink()
+                onMenuClosed: editor.forceActiveFocus()
+
+                Behavior on Layout.preferredHeight {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+    }
+
+    // --- links ------------------------------------------------------------------
+    // On a link: where it goes, and what to do with it
+    QQC2.Popup {
+        id: linkCard
+        objectName: "linkCard"
+        readonly property rect caret: editor.cursorRectangle
+        visible: card.linkHere !== null && !linkEditor.opened
+        x: Math.max(0, Math.min(card.width - width, editor.mapToItem(card, caret.x, 0).x - width / 2))
+        y: editor.mapToItem(card, 0, caret.y + caret.height).y + Kirigami.Units.smallSpacing
+        closePolicy: QQC2.Popup.NoAutoClose
+        focus: false
+        padding: Kirigami.Units.smallSpacing
+        width: Math.min(card.width - Kirigami.Units.gridUnit, linkRow.implicitWidth + padding * 2)
+
+        background: Kirigami.ShadowedRectangle {
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            color: Kirigami.Theme.backgroundColor
+            radius: Kirigami.Units.cornerRadius * 2
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.10)
+            shadow.size: Kirigami.Units.gridUnit * 0.5
+            shadow.yOffset: 2
+            shadow.color: Qt.rgba(0, 0, 0, 0.35)
+        }
+
+        contentItem: RowLayout {
+            id: linkRow
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 10
+                Layout.leftMargin: Kirigami.Units.smallSpacing
+                text: card.linkHere ? card.linkHere.href : ""
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                font: Kirigami.Theme.smallFont
+                opacity: 0.8
+            }
+            QQC2.ToolButton {
+                objectName: "openLink"
+                focusPolicy: Qt.NoFocus
+                icon.name: card.linkHere && card.linkHere.kind === "note" ? "go-jump" : "globe"
+                text: "Open"
+                enabled: card.linkHere !== null && card.linkHere.url !== ""
+                onClicked: Qt.openUrlExternally(card.linkHere.url)
+            }
+            QQC2.ToolButton {
+                focusPolicy: Qt.NoFocus
+                icon.name: "document-edit"
+                display: QQC2.AbstractButton.IconOnly
+                text: "Edit"
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: card.editLink()
+            }
+            QQC2.ToolButton {
+                objectName: "removeLink"
+                focusPolicy: Qt.NoFocus
+                icon.name: "edit-delete-remove"
+                display: QQC2.AbstractButton.IconOnly
+                text: "Remove link"
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.text: text
+                onClicked: noteEditor.setLink(editor.cursorPosition, editor.cursorPosition, "")
+            }
+        }
+    }
+
+    // Making or changing a link: a web address or a note's name
+    QQC2.Popup {
+        id: linkEditor
+        objectName: "linkEditor"
+        property int start
+        property int end
+        property string initial
+        x: Kirigami.Units.smallSpacing * 2
+        y: Math.max(0, Math.min(card.height - height, editor.mapToItem(card, 0, editor.cursorRectangle.y + editor.cursorRectangle.height).y + Kirigami.Units.smallSpacing))
+        width: card.width - Kirigami.Units.smallSpacing * 4
+        padding: Kirigami.Units.smallSpacing * 2
+        focus: true
+        onOpened: {
+            linkField.text = initial;
+            linkField.selectAll();
+            linkField.forceActiveFocus();
+        }
+        onClosed: editor.forceActiveFocus()
+
+        background: Kirigami.ShadowedRectangle {
+            Kirigami.Theme.colorSet: Kirigami.Theme.Window
+            color: Kirigami.Theme.backgroundColor
+            radius: Kirigami.Units.cornerRadius * 2
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.10)
+            shadow.size: Kirigami.Units.gridUnit * 0.5
+            shadow.yOffset: 2
+            shadow.color: Qt.rgba(0, 0, 0, 0.35)
+        }
+
+        contentItem: QQC2.TextField {
+            id: linkField
+            objectName: "linkField"
+            placeholderText: "Web address or note name"
+            onAccepted: {
+                const to = noteEditor.setLink(linkEditor.start, linkEditor.end, text);
+                linkEditor.close();
+                editor.cursorPosition = to;
+            }
+            Keys.onEscapePressed: linkEditor.close()
         }
     }
 

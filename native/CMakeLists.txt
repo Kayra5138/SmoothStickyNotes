@@ -15,8 +15,6 @@ set(BACKEND_SOURCES
     src/notefile.h src/notefile.cpp
     src/notestore.h src/notestore.cpp
     src/notelistmodel.h src/notelistmodel.cpp
-    src/markdown.h src/markdown.cpp
-    src/markdownhighlighter.h src/markdownhighlighter.cpp
     src/vault.h src/vault.cpp
     src/recorder.h src/recorder.cpp
     src/audioplayer.h src/audioplayer.cpp

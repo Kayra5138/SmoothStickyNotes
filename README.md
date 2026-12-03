@@ -16,28 +16,44 @@ Then right-click the desktop → **Add Widgets…** → **Smooth Sticky Note**.
 
 ## Using it
 
-- The note shows formatted Markdown. Click the text to edit the raw Markdown
-  there; Esc or clicking elsewhere shows it formatted again.
-- Checkboxes (`- [ ]`) tick with a click, right in the formatted view.
-- While editing: Enter continues a list, a checklist or a quote; Enter on an
-  empty item ends it; Shift+Enter is a plain new line; Ctrl+Enter turns the
-  line into a checkbox, or ticks it.
-- Hover the note for its top strip: the note's name (click to rename it), the
-  note list (search, open another note here, or start a new one) and the color.
-- Line breaks show as line breaks, as in Obsidian. `[[links]]` show as their
-  text.
-- Attachments, as in Obsidian: drop files on a note, or paste a picture or
-  copied files with Ctrl+V while editing. They are copied into the vault's
-  attachment folder (Obsidian's "attachmentFolderPath", `_ekler` in Emporio)
-  and linked as `![[name]]` on a line of their own. Pictures show in the note
-  (click to open), sound gets a small player, other files a chip that opens
-  them. A link to a file that isn't there (yet: Syncthing may still be
-  bringing it) says so and looks again every few seconds.
-- The microphone on the top strip records a voice note (`Voice note <date>
-  <time>.mp3`, mono MP3); stop attaches it, the bin discards it.
+- The note is always shown as it looks, and you write right there: there is no
+  separate editing mode. Markdown markers never show, and typing them makes no
+  format: `*`, `#` or `- [ ]` typed in stay those characters (they are saved
+  escaped, so Obsidian shows them the same).
+- Formats come from the format bar under the text (while you write) or from
+  shortcuts, on the selection or on the cursor's lines:
 
-Needs: cmake, ninja (optional), Qt 6 (Core, Gui, Qml, Quick, Test), Plasma 6,
-PipeWire (`pw-record`, `pw-play`); ffmpeg for playing any format and seeking.
+  | | |
+  |---|---|
+  | Bold, italic, code | Ctrl+B, Ctrl+I, Ctrl+E |
+  | Strikethrough, highlight | Ctrl+Shift+X, Ctrl+Shift+H |
+  | Link (web address or note name) | Ctrl+K |
+  | Heading 1–3, back to text | Ctrl+1, 2, 3, Ctrl+0 |
+  | Checklist, tick | Ctrl+Enter |
+  | Indent, outdent a list item | Tab, Shift+Tab |
+
+  With nothing selected, Ctrl+B and the like apply to what you type next.
+- Enter continues a list; Enter on an empty item ends it (or moves it out a
+  level); Shift+Enter starts a line inside the item. Backspace at the start of
+  an item takes away its bullet or box first.
+- Checkboxes tick with a click. On a link, a small card offers Open, Edit and
+  Remove; a note link opens the note in Obsidian.
+- Hover the note for its top strip: the note's name (click to rename it), voice
+  recording, the note list (search, open another note here, or start a new
+  one) and the color.
+- Attachments, as in Obsidian: drop files on a note, or paste a picture or
+  copied files with Ctrl+V. They are copied into the vault's attachment folder
+  (Obsidian's "attachmentFolderPath", `_ekler` in Emporio) and linked as
+  `![[name]]` on a line of their own. Pictures show in the note (click to open),
+  sound gets a small player, other files a chip that opens them. An attachment
+  is one piece: Backspace or Delete next to it selects it, again removes it;
+  typing on its line starts a new line under it. A link to a file that isn't
+  there (yet: Syncthing may still be bringing it) says so and looks again every
+  few seconds.
+- The microphone records a voice note (`Voice note <date> <time>.mp3`, mono
+  MP3); stop attaches it, the bin discards it.
+- Lines Markdown-wise beyond the bar (code blocks, tables, rules, html) show
+  as they are written, in a fixed-width font, and are edited as such.
 
 ## How it works
 
@@ -50,9 +66,16 @@ PipeWire (`pw-record`, `pw-play`); ffmpeg for playing any format and seeking.
     and its folder. A change made elsewhere reloads the note; if it arrives
     while there are unsaved edits, the note shows a conflict and writes nothing
     until you pick **Keep Mine** or **Use Theirs**.
-  - `MarkdownTools` splits the text into blocks for the formatted view
-    (headings, checkboxes, bullets, quotes, other Markdown) and does the list
-    editing; `MarkdownHighlighter` colors the raw text while editing.
+  - `Md` (mdline) reads a note line by line as Obsidian would (what is visible,
+    how it looks) and writes a changed line back, escaping literal characters,
+    then reads its own output again to check it says the same thing; when
+    Markdown can't, it falls back to `<b>`, `<i>`, `<s>`, `<mark>`.
+  - `NoteEditor` holds the note in the text document as visible text with its
+    looks as character and line properties (so undo covers formats), draws
+    the looks with a highlighter, keeps attachments as single object
+    characters sized to the width, and tells QML where to draw checkboxes,
+    bullets, quote bars and attachments. Every change goes back as Markdown:
+    a line you didn't touch is written exactly as it was read, byte for byte.
   - `NoteListModel` lists the folder's notes for the note list.
   - `Vault` finds the Obsidian vault, its attachment folder and the file an
     embed points to, and copies dropped or pasted files in.
@@ -86,7 +109,15 @@ file), they are kept as `<name> (unsaved <time>).md` next to the note.
 
 ## Tests
 
-`scripts/install.sh` runs both before installing.
+`scripts/install.sh` runs them all before installing.
+
+```bash
+QT_QPA_PLATFORM=offscreen build/tst_mdline
+```
+
+```bash
+QT_QPA_PLATFORM=offscreen build/tst_noteeditor
+```
 
 ```bash
 QT_QPA_PLATFORM=offscreen build/tst_notefile

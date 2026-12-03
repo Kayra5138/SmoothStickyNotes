@@ -13,7 +13,9 @@ GENERATOR="Unix Makefiles"
 command -v ninja >/dev/null 2>&1 && GENERATOR="Ninja"
 [ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT/native" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/build"
-QT_QPA_PLATFORM=offscreen "$ROOT/build/tst_notefile" -silent
+for t in tst_mdline tst_notefile tst_noteeditor; do
+    QT_QPA_PLATFORM=offscreen "$ROOT/build/$t" -silent
+done
 "$ROOT/native/tests/run-qml-tests.sh" -silent
 
 # plasmashell keeps the old .so mapped: never overwrite it in place. Copy each

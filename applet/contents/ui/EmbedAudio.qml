@@ -11,23 +11,16 @@ Item {
     id: embed
 
     property string target
+    property string path
     property color ink
 
-    property string path: Vault.resolve(target, NoteStore.folder)
     readonly property real progress: player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
 
-    implicitHeight: (path === "" ? missing.implicitHeight : pill.height) + (errorText.visible ? errorText.implicitHeight + 2 : 0)
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
 
-    Timer {
-        interval: 3000
-        repeat: true
-        running: embed.path === "" && embed.visible
-        onTriggered: embed.path = Vault.resolve(embed.target, NoteStore.folder)
-    }
 
     AudioPlayer {
         id: player
@@ -38,6 +31,7 @@ Item {
     MissingAttachment {
         id: missing
         visible: embed.path === ""
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         ink: embed.ink
         text: embed.target + " not found"
@@ -47,7 +41,7 @@ Item {
         id: pill
         visible: embed.path !== ""
         width: parent.width
-        height: Math.round(Kirigami.Units.gridUnit * 1.6)
+        height: parent.height
         radius: height / 2
         color: embed.withAlpha(embed.ink, rowHover.hovered ? 0.1 : 0.07)
 
@@ -130,6 +124,7 @@ Item {
             }
 
             Text {
+                visible: player.error === ""
                 text: player.duration > 0 ? Time.format(player.playing || player.position > 0 ? player.position : player.duration)
                                           : Time.format(player.position)
                 font.family: Kirigami.Theme.smallFont.family
@@ -140,12 +135,14 @@ Item {
         }
     }
 
-    // Playback trouble shows under the player
+    // Playback trouble shows instead of the time, with the whole text on hover
     Text {
         id: errorText
         visible: player.error !== ""
-        y: (embed.path === "" ? missing.implicitHeight : pill.height) + 2
-        width: parent.width
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.right: parent.right
+        anchors.rightMargin: Kirigami.Units.largeSpacing
+        width: parent.width / 2
         text: player.error
         elide: Text.ElideRight
         font: Kirigami.Theme.smallFont

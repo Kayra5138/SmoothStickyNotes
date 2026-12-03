@@ -1,5 +1,4 @@
 #include "frontmatter.h"
-#include "markdown.h"
 #include "notelistmodel.h"
 #include "notefile.h"
 #include "notestore.h"
@@ -323,103 +322,6 @@ private Q_SLOTS:
         NoteStore store;
         QCOMPARE(store.folder(), QStringLiteral("/somewhere/notes"));
     }
-    void markdownBlocks()
-    {
-        const QString body = QStringLiteral(
-            "# Shopping list\n"            // 0
-            "- [ ] milk\n"                 // 1
-            "- [x] bread\n"                // 2
-            "\t- [ ] nested **bold**\n"    // 3
-            "  continued\n"                // 4
-            "\n"                           // 5
-            "Some *text*\n"                // 6
-            "more text\n"                  // 7
-            "```\n"                        // 8
-            "- [ ] not a task\n"           // 9
-            "\n"                           // 10
-            "```\n"                        // 11
-            "1. first\n"                   // 12
-            "2) second\n"                  // 13
-            "> quote [[Target|Alias]] and [[Plain]] and [[Note#Part]] ![[img.png]]");
-        const QVariantList b = Markdown::blocks(body);
-        QStringList types;
-        for (const QVariant &v : b)
-            types << v.toMap().value(QStringLiteral("type")).toString();
-        QCOMPARE(types, (QStringList{"heading", "task", "task", "task", "text", "bullet", "bullet", "quote"}));
-
-        auto at = [&](int i, const char *key) { return b[i].toMap().value(QString::fromLatin1(key)); };
-        QCOMPARE(at(0, "level").toInt(), 1);
-        QCOMPARE(at(0, "markdown").toString(), QStringLiteral("Shopping list"));
-        QCOMPARE(at(1, "markdown").toString(), QStringLiteral("milk"));
-        QCOMPARE(at(1, "checked").toBool(), false);
-        QCOMPARE(at(1, "line").toInt(), 1);
-        QCOMPARE(at(1, "endOffset").toInt(), body.indexOf(QStringLiteral("milk")) + 4);
-        QCOMPARE(at(2, "checked").toBool(), true);
-        QCOMPARE(at(3, "indent").toInt(), 1);
-        QCOMPARE(at(3, "markdown").toString(), QStringLiteral("nested **bold** continued"));
-        QCOMPARE(at(3, "endLine").toInt(), 4);
-        QCOMPARE(at(4, "gap").toBool(), true);
-        QCOMPARE(at(4, "line").toInt(), 6);
-        QCOMPARE(at(4, "endLine").toInt(), 11); // the fence stays whole, blank line and all
-        QCOMPARE(at(4, "markdown").toString(), QStringLiteral("Some *text*  \nmore text\n```\n- [ ] not a task\n\n```"));
-        QCOMPARE(at(5, "marker").toString(), QStringLiteral("1."));
-        QCOMPARE(at(5, "gap").toBool(), false);
-        QCOMPARE(at(6, "marker").toString(), QStringLiteral("2)"));
-        QCOMPARE(at(7, "markdown").toString(), QStringLiteral("quote Alias and Plain and Note ![[img.png]]"));
-        QCOMPARE(at(7, "endOffset").toInt(), body.size());
-
-        const QVariantList q = Markdown::blocks(QStringLiteral("> one\n> two\n\n> three"));
-        QCOMPARE(q.size(), 2);
-        QCOMPARE(q[0].toMap().value(QStringLiteral("markdown")).toString(), QStringLiteral("one  \ntwo"));
-        QCOMPARE(q[0].toMap().value(QStringLiteral("endLine")).toInt(), 1);
-        QCOMPARE(q[1].toMap().value(QStringLiteral("gap")).toBool(), true);
-
-        QVERIFY(Markdown::blocks(QString()).isEmpty());
-        QCOMPARE(Markdown::blocks(QStringLiteral("#tag is not a heading")).first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("text"));
-        QCOMPARE(Markdown::blocks(QStringLiteral("---")).first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("text"));
-    }
-
-    void markdownEditing()
-    {
-        QCOMPARE(Markdown::cycleTask(QStringLiteral("buy milk")), QStringLiteral("- [ ] buy milk"));
-        QCOMPARE(Markdown::cycleTask(QStringLiteral("  buy milk")), QStringLiteral("  - [ ] buy milk"));
-        QCOMPARE(Markdown::cycleTask(QStringLiteral("  - item")), QStringLiteral("  - [ ] item"));
-        QCOMPARE(Markdown::cycleTask(QStringLiteral("- [ ] a")), QStringLiteral("- [x] a"));
-        QCOMPARE(Markdown::cycleTask(QStringLiteral("- [x] a")), QStringLiteral("- [ ] a"));
-        QCOMPARE(Markdown::cycleTask(QString()), QStringLiteral("- [ ] "));
-
-        auto cont = [](const char *line) { return Markdown::continuation(QString::fromUtf8(line)); };
-        QCOMPARE(cont("- [x] done").value("insert").toString(), QStringLiteral("\n- [ ] "));
-        QCOMPARE(cont("\t1. a").value("insert").toString(), QStringLiteral("\n\t2. "));
-        QCOMPARE(cont("9) a").value("insert").toString(), QStringLiteral("\n10) "));
-        QCOMPARE(cont("* a").value("insert").toString(), QStringLiteral("\n* "));
-        QCOMPARE(cont("- ").value("remove").toInt(), 2);
-        QCOMPARE(cont("  - [ ] ").value("remove").toInt(), 8);
-        QCOMPARE(cont("> q").value("insert").toString(), QStringLiteral("\n> "));
-        QCOMPARE(cont("> ").value("remove").toInt(), 2);
-        QVERIFY(cont("plain").isEmpty());
-        QVERIFY(cont("**bold**").isEmpty());
-
-        bool ok = false;
-        QCOMPARE(Markdown::toggleTask(QStringLiteral("a\r\n- [ ] b\r\n"), 1, &ok), QStringLiteral("a\r\n- [x] b\r\n"));
-        QVERIFY(ok);
-        Markdown::toggleTask(QStringLiteral("a\n- [ ] b"), 0, &ok);
-        QVERIFY(!ok);
-        Markdown::toggleTask(QStringLiteral("a"), 5, &ok);
-        QVERIFY(!ok);
-    }
-
-    void toggleTaskSaves()
-    {
-        NoteFile *n = open(QStringLiteral("a.md"), "---\ncolor: blue\n---\n- [ ] a\n- [ ] b");
-        QSignalSpy reloaded(n, &NoteFile::reloaded);
-        QVERIFY(n->toggleTask(1));
-        QCOMPARE(reloaded.count(), 1);
-        QVERIFY(!n->dirty());
-        QCOMPARE(readAll(file(QStringLiteral("a.md"))), QByteArray("---\ncolor: blue\n---\n- [ ] a\n- [x] b"));
-        QVERIFY(!n->toggleTask(7));
-    }
-
     void storeRenamesNotes()
     {
         NoteStore::setConfigPath(file(QStringLiteral("rc")));
@@ -479,31 +381,6 @@ private Q_SLOTS:
 
         writeAtomically(file(QStringLiteral("third.md")), "3");
         QTRY_COMPARE(model.count(), 3);
-    }
-
-    void markdownEmbeds()
-    {
-        auto first = [](const char *text) { return Markdown::blocks(QString::fromUtf8(text)).first().toMap(); };
-        QCOMPARE(first("![[photo.png]]").value("type").toString(), QStringLiteral("image"));
-        QCOMPARE(first("![[photo.png]]").value("target").toString(), QStringLiteral("photo.png"));
-        QCOMPARE(first("  ![[photo.png|300]] ").value("width").toInt(), 300);
-        QCOMPARE(first("![[photo.png|300x200]]").value("width").toInt(), 300);
-        QCOMPARE(first("![[Voice note 2026-12-03 18.15.10.mp3]]").value("type").toString(), QStringLiteral("audio"));
-        QCOMPARE(first("![[Recording 20261203.webm]]").value("type").toString(), QStringLiteral("audio"));
-        QCOMPARE(first("![[paper.pdf]]").value("type").toString(), QStringLiteral("file"));
-        QCOMPARE(first("![[Other note]]").value("type").toString(), QStringLiteral("text"));
-        QCOMPARE(first("![[Other note.md]]").value("type").toString(), QStringLiteral("text"));
-        const QVariantMap md = first("![shot|200](sub/a%20b.png)");
-        QCOMPARE(md.value("type").toString(), QStringLiteral("image"));
-        QCOMPARE(md.value("target").toString(), QStringLiteral("sub/a b.png"));
-        QCOMPARE(md.value("width").toInt(), 200);
-        QCOMPARE(first("![x](https://example.com/x.png)").value("type").toString(), QStringLiteral("text"));
-        QCOMPARE(first("see ![[a.png]] here").value("type").toString(), QStringLiteral("text"));
-
-        const QVariantList b = Markdown::blocks(QStringLiteral("text\n![[a.png]]\nmore"));
-        QCOMPARE(b.size(), 3);
-        QCOMPARE(b[1].toMap().value("line").toInt(), 1);
-        QCOMPARE(b[2].toMap().value("type").toString(), QStringLiteral("text"));
     }
 
     void vaultFolders()
