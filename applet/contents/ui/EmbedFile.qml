@@ -8,26 +8,16 @@ Item {
     id: embed
 
     property string target
+    property string path
     property color ink
-
-    property string path: Vault.resolve(target, NoteStore.folder)
-
-    implicitHeight: path === "" ? missing.implicitHeight : chip.height
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
 
-    Timer {
-        interval: 3000
-        repeat: true
-        running: embed.path === "" && embed.visible
-        onTriggered: embed.path = Vault.resolve(embed.target, NoteStore.folder)
-    }
-
     MissingAttachment {
-        id: missing
         visible: embed.path === ""
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         ink: embed.ink
         text: embed.target + " not found"
@@ -36,8 +26,9 @@ Item {
     Rectangle {
         id: chip
         visible: embed.path !== ""
+        anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width, row.implicitWidth + Kirigami.Units.largeSpacing * 2)
-        height: Math.round(Kirigami.Units.gridUnit * 1.5)
+        height: parent.height
         radius: Kirigami.Units.cornerRadius
         color: embed.withAlpha(embed.ink, area.containsMouse ? 0.12 : 0.07)
 

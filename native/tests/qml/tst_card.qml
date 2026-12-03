@@ -66,189 +66,202 @@ Item {
         function find(item, name) {
             return findAll(item, name)[0] ?? null;
         }
-        function blocks() {
-            return findAll(card, "block").filter(b => b.visible);
-        }
+        readonly property var editor: find(card, "editor")
+        readonly property var noteEditor: find(card, "noteEditor")
+        readonly property string vault: NoteStore.folder.replace(/\/stickynotes$/, "")
+        readonly property string bin: vault.replace(/\/vault$/, "/bin")
+        readonly property string groceries: "# Groceries\n- [ ] milk\n- [x] bread\n\nCall **mom**"
 
-        function init() {
-            const name = NoteStore.createNote("yellow");
+        // Opens a fresh note with this body, as the card shows it
+        function show(body, color) {
+            const name = NoteStore.createNote(color ?? "yellow");
             verify(name !== "", NoteStore.lastError);
-            note.fileName = name;
-            note.reload(); // the load is otherwise deferred
-            compare(note.status, NoteFile.Ready);
-            note.body = "# Groceries\n- [ ] milk\n- [x] bread\n\nCall **mom**";
-            note.save();
-            if (card.editing)
-                keyClick(Qt.Key_Escape);
-            tryCompare(card, "editing", false);
-            tryVerify(() => blocks().length === 4);
-            waitForRendering(card); // let the column place its blocks
-        }
-
-        function test_view_shows_blocks() {
-            const b = blocks();
-            compare(b[0].type, "heading");
-            compare(b[1].type, "task");
-            compare(b[1].checked, false);
-            compare(b[2].checked, true);
-            compare(b[3].type, "text");
-            verify(b[0].height > b[1].height); // heading is bigger
-            verify(b[1].y > b[0].y && b[2].y > b[1].y && b[3].y > b[2].y);
-        }
-
-        function test_checkbox_ticks_and_saves() {
-            const box = find(blocks()[1], "taskBox");
-            mouseClick(box);
-            tryVerify(() => note.body.indexOf("- [x] milk") >= 0);
-            tryCompare(note, "dirty", false);
-            verify(!card.editing);
-            tryVerify(() => blocks()[1].checked);
-            wait(50); // the old blocks go away
-            waitForRendering(card);
-            mouseClick(find(blocks()[2], "taskBox"));
-            tryVerify(() => note.body.indexOf("- [ ] bread") >= 0);
-        }
-
-        function test_click_text_edits_there() {
-            mouseClick(blocks()[1], blocks()[1].width - 10, 5);
-            tryCompare(card, "editing", true);
-            const editor = find(card, "editor");
-            verify(editor.activeFocus);
-            compare(editor.cursorPosition, "# Groceries\n- [ ] milk".length);
-        }
-
-        function test_enter_continues_and_ends_lists() {
-            mouseClick(blocks()[1], blocks()[1].width - 10, 5);
-            tryCompare(card, "editing", true);
-            keyClick(Qt.Key_Return);
-            keyClick(Qt.Key_E);
-            keyClick(Qt.Key_G);
-            keyClick(Qt.Key_G);
-            keyClick(Qt.Key_S);
-            compare(note.body, "# Groceries\n- [ ] milk\n- [ ] eggs\n- [x] bread\n\nCall **mom**");
-            keyClick(Qt.Key_Return);
-            keyClick(Qt.Key_Return); // empty item: the list ends there
-            compare(note.body, "# Groceries\n- [ ] milk\n- [ ] eggs\n\n- [x] bread\n\nCall **mom**");
-            keyClick(Qt.Key_Return, Qt.ShiftModifier); // plain newline
-            compare(note.body, "# Groceries\n- [ ] milk\n- [ ] eggs\n\n\n- [x] bread\n\nCall **mom**");
-        }
-
-        function test_ctrl_enter_cycles_task() {
-            const last = blocks()[3];
-            mouseClick(last, 5, 5);
-            tryCompare(card, "editing", true);
-            keyClick(Qt.Key_Return, Qt.ControlModifier);
-            compare(note.body, "# Groceries\n- [ ] milk\n- [x] bread\n\n- [ ] Call **mom**");
-            keyClick(Qt.Key_Return, Qt.ControlModifier);
-            compare(note.body, "# Groceries\n- [ ] milk\n- [x] bread\n\n- [x] Call **mom**");
-        }
-
-        function test_escape_returns_to_view_and_saves() {
-            mouseClick(blocks()[3], 5, 5);
-            tryCompare(card, "editing", true);
-            keyClick(Qt.Key_Exclam);
-            verify(note.dirty);
-            keyClick(Qt.Key_Escape);
-            compare(card.editing, false);
-            compare(note.dirty, false);
-            tryVerify(() => blocks().length === 4);
-        }
-
-        function test_empty_space_edits_at_end() {
-            mouseClick(card, card.width / 2, card.height - 20);
-            tryCompare(card, "editing", true);
-            compare(find(card, "editor").cursorPosition, note.body.length);
-        }
-
-        // Regression: loading a note of another color recolors the editor,
-        // which must never push the editor's stale text into the note
-        function test_colored_note_loads_intact() {
-            const name = NoteStore.createNote("pink");
             const writer = Qt.createQmlObject('import StickyNotes.Core; NoteFile {}', root);
             writer.folder = NoteStore.folder;
             writer.fileName = name;
             writer.reload();
-            writer.body = "- [ ] keep me";
+            writer.body = body;
             verify(writer.save());
             writer.destroy();
-
-            // from a glass note (theme ink) to a pink one (dark ink)
-            note.fileName = NoteStore.createNote("glass");
-            note.reload();
-            wait(50);
             note.fileName = name;
-            wait(400);
-            compare(note.color, "pink");
-            compare(note.body, "- [ ] keep me");
-            compare(note.dirty, false);
-            mouseClick(blocks()[0], blocks()[0].width - 10, 5);
-            tryCompare(card, "editing", true);
-            compare(find(card, "editor").text, "- [ ] keep me");
-        }
-
-        function test_rename_from_title() {
-            const title = findAll(card, "").filter(i => i.toString().indexOf("Label") >= 0 && i.text === NoteStore.titleOf(note.fileName))[0];
-            verify(title, "title label");
-            mouseClick(title);
-            keyClick(Qt.Key_A, Qt.ControlModifier);
-            keyClick(Qt.Key_L);
-            keyClick(Qt.Key_I);
-            keyClick(Qt.Key_S);
-            keyClick(Qt.Key_T);
-            keyClick(Qt.Key_Return);
-            tryCompare(note, "fileName", "list.md");
-            tryCompare(note, "status", NoteFile.Ready);
-            compare(note.body, "# Groceries\n- [ ] milk\n- [x] bread\n\nCall **mom**");
-            compare(card.renameError, "");
-            // a taken name is refused and said so
-            const other = NoteStore.createNote("glass");
-            mouseClick(title);
-            keyClick(Qt.Key_A, Qt.ControlModifier);
-            for (const ch of NoteStore.titleOf(other))
-                keyClick(ch);
-            keyClick(Qt.Key_Return);
-            verify(card.renameError.indexOf("already") >= 0, card.renameError);
-            compare(note.fileName, "list.md");
-            card.renameError = "";
-        }
-
-
-        // --- attachments (run-qml-tests.sh makes the vault) ---------------
-        readonly property string vault: NoteStore.folder.replace(/\/stickynotes$/, "")
-        readonly property string bin: vault.replace(/\/vault$/, "/bin")
-
-        function showBody(text) {
-            note.body = text;
-            note.save();
-            // the new blocks, not the old ones on their way out
-            const want = JSON.stringify(card.blocks);
-            tryVerify(() => JSON.stringify(blocks().map(b => b.modelData)) === want);
+            note.reload();
+            tryVerify(() => noteEditor.markdown() === body);
             waitForRendering(card);
         }
+        function boxes() {
+            return findAll(card, "taskBox").filter(b => b.visible);
+        }
+        // Clicks the text at this character
+        function clickAt(pos) {
+            const r = editor.positionToRectangle(pos);
+            mouseClick(editor, r.x + 1, r.y + r.height / 2);
+            tryVerify(() => editor.activeFocus);
+            editor.cursorPosition = pos; // exactly there
+        }
+        function typeText(text) {
+            for (const ch of text)
+                keyClick(ch);
+        }
+        function saved(body) {
+            tryCompare(note, "body", body);
+            tryCompare(note, "dirty", false);
+        }
 
-        function test_image_shows() {
-            showBody("![[red.png]]\ntext under");
-            const b = blocks();
-            compare(b[0].type, "image");
-            const loader = b[0].children.find(c => c.sourceComponent !== undefined && c.active);
-            verify(loader && loader.item, "image loaded");
-            compare(loader.item.path, vault + "/_ekler/red.png");
-            compare(loader.item.shownWidth, 40); // its own size, narrower than the note
-            compare(loader.item.implicitHeight, 20);
-            verify(b[1].y >= b[0].y + 20);
+        function init() {
+            if (editor.activeFocus)
+                editor.focus = false;
+            show(groceries);
+        }
+
+        function test_shows_as_it_looks() {
+            compare(editor.text, "Groceries\nmilk\nbread\n\nCall mom"); // no markers
+            const b = boxes();
+            compare(b.length, 2);
+            compare(b[0].checked, false);
+            compare(b[1].checked, true);
+            verify(b[1].mapToItem(card, 0, 0).y > b[0].mapToItem(card, 0, 0).y);
+        }
+
+        function test_checkbox_ticks_and_saves() {
+            mouseClick(boxes()[0]);
+            saved("# Groceries\n- [x] milk\n- [x] bread\n\nCall **mom**");
+            tryVerify(() => boxes()[0].checked);
+            keyClick(Qt.Key_Z, Qt.ControlModifier); // undo needs focus: it has none
+            mouseClick(boxes()[1]);
+            saved("# Groceries\n- [x] milk\n- [ ] bread\n\nCall **mom**");
+        }
+
+        function test_click_and_type() {
+            clickAt(editor.text.indexOf("milk") + 4);
+            typeText(" and eggs");
+            saved("# Groceries\n- [ ] milk and eggs\n- [x] bread\n\nCall **mom**");
+        }
+
+        function test_markers_stay_text() {
+            clickAt(editor.text.indexOf("bread") + 5);
+            typeText(" *1* # [x]");
+            saved("# Groceries\n- [ ] milk\n- [x] bread \\*1\\* # \\[x\\]\n\nCall **mom**");
+            compare(editor.text.split("\n")[2], "bread *1* # [x]");
+        }
+
+        function test_enter_continues_and_ends_lists() {
+            clickAt(editor.text.indexOf("milk") + 4);
+            keyClick(Qt.Key_Return);
+            typeText("eggs");
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Return); // an empty item ends the list
+            typeText("then");
+            saved("# Groceries\n- [ ] milk\n- [ ] eggs\nthen\n- [x] bread\n\nCall **mom**");
+        }
+
+        function test_backspace_takes_the_box_first() {
+            clickAt(editor.text.indexOf("milk"));
+            keyClick(Qt.Key_Backspace);
+            saved("# Groceries\nmilk\n- [x] bread\n\nCall **mom**");
+            keyClick(Qt.Key_Backspace); // now it joins the line above
+            saved("# Groceriesmilk\n- [x] bread\n\nCall **mom**");
+        }
+
+        function test_shortcuts_format_the_selection() {
+            const s = editor.text.indexOf("Call");
+            clickAt(s);
+            editor.select(s, s + 4);
+            keyClick(Qt.Key_B, Qt.ControlModifier);
+            saved("# Groceries\n- [ ] milk\n- [x] bread\n\n**Call mom**");
+            keyClick(Qt.Key_I, Qt.ControlModifier);
+            saved("# Groceries\n- [ ] milk\n- [x] bread\n\n***Call* mom**"); // bold lasts longer: outermost
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            saved(groceries);
+            // nothing selected: for what comes next
+            editor.cursorPosition = editor.text.length;
+            keyClick(Qt.Key_B, Qt.ControlModifier);
+            typeText("!");
+            saved("# Groceries\n- [ ] milk\n- [x] bread\n\nCall **mom**!");
+        }
+
+        function test_format_bar() {
+            const bar = find(card, "formatBar");
+            compare(bar.visible, false); // only while writing
+            const m = editor.text.indexOf("milk");
+            clickAt(m);
+            tryVerify(() => bar.visible && bar.height > 0);
+            editor.select(m, m + 4);
+            mouseClick(find(card, "boldButton"));
+            saved("# Groceries\n- [ ] **milk**\n- [x] bread\n\nCall **mom**");
+            verify(editor.activeFocus); // the bar never takes it
+            compare(editor.selectedText, "milk");
+            editor.cursorPosition = editor.text.indexOf("bread");
+            mouseClick(find(card, "headingButton"));
+            tryVerify(() => bar.menuOpen);
+            tryVerify(() => find(card, "h2Item") !== null && find(card, "h2Item").visible);
+            mouseClick(find(card, "h2Item"));
+            saved("# Groceries\n- [ ] **milk**\n## bread\n\nCall **mom**");
+            tryVerify(() => editor.activeFocus); // back to the text
+            mouseClick(find(card, "taskButton"));
+            saved("# Groceries\n- [ ] **milk**\n- [ ] bread\n\nCall **mom**");
+            tryCompare(card.looks, "block", "task");
+        }
+
+        function test_heading_shortcut() {
+            clickAt(editor.text.indexOf("Call"));
+            keyClick(Qt.Key_2, Qt.ControlModifier);
+            saved("# Groceries\n- [ ] milk\n- [x] bread\n\n## Call **mom**");
+            keyClick(Qt.Key_0, Qt.ControlModifier);
+            saved(groceries);
+        }
+
+        function test_links() {
+            const s = editor.text.indexOf("mom");
+            clickAt(s);
+            editor.select(s, s + 3);
+            keyClick(Qt.Key_K, Qt.ControlModifier);
+            const linkEditor = find(card, "linkEditor");
+            tryVerify(() => linkEditor.opened);
+            typeText("https://kde.org");
+            keyClick(Qt.Key_Return);
+            tryVerify(() => !linkEditor.opened);
+            saved("# Groceries\n- [ ] milk\n- [x] bread\n\nCall **[mom](https://kde.org)**");
+            tryVerify(() => editor.activeFocus);
+            editor.cursorPosition = s + 1;
+            const linkCard = find(card, "linkCard");
+            tryVerify(() => linkCard.visible);
+            compare(card.linkHere.url, "https://kde.org");
+            mouseClick(find(card, "removeLink"));
+            saved(groceries);
+            tryVerify(() => !linkCard.visible);
+        }
+
+        function test_image_line() {
+            show("![[red.png]]\ntext under");
+            const pic = find(card, "picture");
+            verify(pic);
+            tryCompare(pic, "status", Image.Ready);
+            compare(pic.width, 40);
+            compare(pic.height, 20);
+            // typing on the picture's line starts a line under it
+            const under = editor.text.indexOf("text");
+            clickAt(under);
+            keyClick(Qt.Key_Backspace); // selects the picture
+            compare(editor.cursorPosition, 1);
+            typeText("x");
+            saved("![[red.png]]\nx\ntext under");
+            editor.cursorPosition = 1;
+            keyClick(Qt.Key_Backspace); // removes it
+            saved("x\ntext under");
         }
 
         function test_missing_attachment_says_so() {
-            showBody("![[not-here.png]]");
-            const loader = blocks()[0].children.find(c => c.sourceComponent !== undefined && c.active);
-            compare(loader.item.path, "");
-            compare(loader.item.broken, true);
+            show("![[not-here.png]]");
+            tryVerify(() => findAll(card, "picture").length === 1);
+            const pic = find(card, "picture");
+            compare(pic.visible, false);
         }
 
         function test_audio_plays() {
             if (Vault.resolve("tone.mp3", NoteStore.folder) === "")
                 skip("needs ffmpeg");
-            showBody("![[tone.mp3]]");
+            show("![[tone.mp3]]");
             const player = find(card, "player");
             verify(player);
             player.output = bin + "/fake-play";
@@ -258,25 +271,23 @@ Item {
             tryVerify(() => player.position > 100);
             mouseClick(find(card, "playButton"));
             verify(!player.playing);
-            verify(!card.editing); // the player is not a place to type
         }
 
         function test_record_voice_note() {
             const rec = find(card, "recorder");
             rec.program = bin + "/fake-record";
             rec.scratchFolder = vault.replace(/\/vault$/, "/scratch");
-            showBody("Shopping");
+            show("Shopping");
             mouseClick(find(card, "recordButton"));
             tryVerify(() => rec.recording);
             tryVerify(() => rec.elapsed >= 250);
             mouseClick(find(card, "stopRecording"));
-            tryVerify(() => /\n!\[\[Voice note [^\]]+\.mp3\]\]$/.test(note.body), 3000, note.body);
-            compare(note.dirty, false);
+            tryVerify(() => /^Shopping\n!\[\[Voice note [^\]]+\.mp3\]\]$/.test(note.body), 3000, note.body);
+            tryCompare(note, "dirty", false);
             const name = note.body.match(/!\[\[(.+)\]\]/)[1];
             verify(Vault.resolve(name, NoteStore.folder).indexOf("/_ekler/") > 0);
-            tryVerify(() => blocks().length === 2 && blocks()[1].type === "audio");
+            tryVerify(() => find(card, "player") !== null);
 
-            // discarded: nothing added
             mouseClick(find(card, "recordButton"));
             tryVerify(() => rec.recording);
             mouseClick(find(card, "discardRecording"));
@@ -285,20 +296,54 @@ Item {
             compare(note.body.split("![[").length, 2);
         }
 
+        function test_external_change_shows() {
+            const writer = Qt.createQmlObject('import StickyNotes.Core; NoteFile {}', root);
+            writer.folder = NoteStore.folder;
+            writer.fileName = note.fileName;
+            writer.reload();
+            writer.body = "- [x] from the phone";
+            verify(writer.save());
+            writer.destroy();
+            tryCompare(editor, "text", "from the phone");
+            tryVerify(() => boxes().length === 1 && boxes()[0].checked);
+        }
+
+        // Regression: a note of another color loads intact
+        function test_colored_note_loads_intact() {
+            show("glass first", "glass");
+            show("- [ ] keep me", "pink");
+            wait(300);
+            compare(note.body, "- [ ] keep me");
+            compare(note.dirty, false);
+            compare(editor.text, "keep me");
+        }
+
         function test_time_format() {
             compare(Time.format(0), "0:00");
             compare(Time.format(65000), "1:05");
             compare(Time.format(3723000), "1:02:03");
         }
 
-        function test_insert_while_editing() {
-            showBody("one\n\ntwo");
-            mouseClick(blocks()[0], 5, 5); // the end of "one"
-            tryCompare(card, "editing", true);
-            card.insertEmbeds(["![[red.png]]"]);
-            compare(note.body, "one\n![[red.png]]\n\ntwo");
-            keyClick(Qt.Key_Escape);
-            compare(note.dirty, false);
+        function test_rename_from_title() {
+            const title = findAll(card, "").filter(i => i.toString().indexOf("Label") >= 0 && i.text === NoteStore.titleOf(note.fileName))[0];
+            verify(title, "title label");
+            mouseClick(title);
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            typeText("list");
+            keyClick(Qt.Key_Return);
+            tryCompare(note, "fileName", "list.md");
+            tryCompare(note, "status", NoteFile.Ready);
+            compare(note.body, groceries);
+            compare(card.renameError, "");
+            const other = NoteStore.createNote("glass");
+            mouseClick(title);
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            typeText(NoteStore.titleOf(other));
+            keyClick(Qt.Key_Return);
+            verify(card.renameError.indexOf("already") >= 0, card.renameError);
+            compare(note.fileName, "list.md");
+            card.renameError = "";
+            NoteStore.renameNote("list.md", "list " + Date.now()); // free the name for later runs
         }
 
         function test_picker_new_note() {
@@ -308,28 +353,24 @@ Item {
             tryVerify(() => list.count >= 1);
             mouseClick(find(card, "newNoteButton"));
             tryVerify(() => note.fileName !== before);
-            tryCompare(card, "editing", true);
-            keyClick(Qt.Key_H);
-            keyClick(Qt.Key_I);
-            compare(note.body, "hi");
-            keyClick(Qt.Key_Escape);
-            compare(note.dirty, false);
+            tryVerify(() => editor.activeFocus);
+            typeText("hi");
+            saved("hi");
         }
 
         function test_picker_opens_other_note() {
             const first = note.fileName;
-            note.fileName = NoteStore.createNote("blue");
-            note.reload();
+            show("other", "blue");
             mouseClick(find(card, "notesButton"));
             const list = find(card, "noteList");
             tryVerify(() => list.count >= 2);
             const row = list.model.indexOf(first);
             verify(row >= 0);
             list.positionViewAtIndex(row, ListView.Contain);
-            const item = list.itemAtIndex(row);
-            mouseClick(item);
+            mouseClick(list.itemAtIndex(row));
             tryCompare(note, "fileName", first);
             tryCompare(note, "color", "yellow");
+            tryCompare(editor, "text", "Groceries\nmilk\nbread\n\nCall mom");
         }
     }
 }

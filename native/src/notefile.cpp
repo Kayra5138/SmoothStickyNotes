@@ -1,5 +1,4 @@
 #include "notefile.h"
-#include "markdown.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -299,21 +298,6 @@ bool NoteFile::keepMine()
         return false;
     }
     return writeOut();
-}
-
-bool NoteFile::toggleTask(int line)
-{
-    bool ok = false;
-    const QString body = Markdown::toggleTask(m_note.body, line, &ok);
-    if (!ok)
-        return false;
-    m_note.body = body;
-    Q_EMIT bodyChanged();
-    Q_EMIT reloaded();
-    setDirty(true);
-    if (m_status == Ready || m_status == Error)
-        save();
-    return true;
 }
 
 void NoteFile::useFile()

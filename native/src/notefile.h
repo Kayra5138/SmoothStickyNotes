@@ -72,9 +72,6 @@ public:
     Q_INVOKABLE void useFile();
     // Re-read from disk (after an error, or a folder change)
     Q_INVOKABLE void reload();
-    // Ticks or unticks the "- [ ]" task on that body line and saves; false if
-    // that line is not a task
-    Q_INVOKABLE bool toggleTask(int line);
 
 Q_SIGNALS:
     void folderChanged();
@@ -86,7 +83,7 @@ Q_SIGNALS:
     void dirtyChanged();
     void syncConflictsChanged();
     void saveDelayChanged();
-    // The body was replaced other than by setBody (from disk, toggleTask)
+    // The body was replaced other than by setBody (from disk)
     void reloaded();
 
 private:
