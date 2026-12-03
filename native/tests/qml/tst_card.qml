@@ -17,6 +17,12 @@ Item {
         saveDelay: 50
     }
 
+    // takes the focus the way the desktop's widget container can
+    Item {
+        id: stealer
+        focus: false
+    }
+
     UI.NoteCard {
         id: card
         anchors.fill: parent
@@ -182,7 +188,7 @@ Item {
 
         function test_format_bar() {
             const bar = find(card, "formatBar");
-            compare(bar.visible, false); // only while writing
+            tryCompare(bar, "visible", false); // only while writing
             const m = editor.text.indexOf("milk");
             clickAt(m);
             tryVerify(() => bar.visible && bar.height > 0);
@@ -201,6 +207,26 @@ Item {
             mouseClick(find(card, "taskButton"));
             saved("# Groceries\n- [ ] **milk**\n- [ ] bread\n\nCall **mom**");
             tryCompare(card.looks, "block", "task");
+        }
+
+        // On the desktop a click in a widget can take the focus from the text
+        // first: the bar must still be there and act on the selection
+        function test_format_bar_after_losing_focus() {
+            const bar = find(card, "formatBar");
+            const m = editor.text.indexOf("bread");
+            clickAt(m);
+            editor.select(m, m + 5);
+            tryVerify(() => bar.visible && bar.height === bar.implicitHeight); // done opening
+            waitForRendering(card); // laid out
+            const button = find(card, "boldButton");
+            const at = button.mapToItem(root, button.width / 2, button.height / 2);
+            stealer.forceActiveFocus();
+            verify(!editor.activeFocus);
+            mouseClick(root, at.x, at.y);
+            saved("# Groceries\n- [ ] milk\n- [x] **bread**\n\nCall **mom**");
+            tryVerify(() => editor.activeFocus); // and the text has it back
+            keyClick(Qt.Key_I, Qt.ControlModifier); // so shortcuts work again
+            saved("# Groceries\n- [ ] milk\n- [x] ***bread***\n\nCall **mom**");
         }
 
         function test_heading_shortcut() {

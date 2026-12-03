@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QMimeData>
 #include <QSaveFile>
+#include <QStandardPaths>
 
 namespace {
 
@@ -133,13 +134,55 @@ QSize Vault::imageSize(const QString &path)
     return size;
 }
 
-QUrl Vault::obsidianUrl(const QString &target, const QString &notesFolder)
+namespace {
+QString &obsidianConfig()
 {
-    const QString root = rootOf(notesFolder);
-    if (root.isEmpty())
+    static QString path;
+    return path;
+}
+} // namespace
+
+void Vault::setObsidianConfig(const QString &path)
+{
+    obsidianConfig() = path;
+}
+
+QStringList Vault::obsidianVaults()
+{
+    QStringList files;
+    if (!obsidianConfig().isEmpty()) {
+        files << obsidianConfig();
+    } else {
+        const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        files << config + QLatin1String("/obsidian/obsidian.json")
+              << QDir::homePath() + QLatin1String("/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json");
+    }
+    QStringList vaults;
+    for (const QString &f : std::as_const(files)) {
+        QFile file(f);
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonObject all = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("vaults")).toObject();
+        for (auto it = all.begin(); it != all.end(); ++it)
+            vaults << QDir::cleanPath(it.value().toObject().value(QStringLiteral("path")).toString());
+    }
+    return vaults;
+}
+
+QUrl Vault::noteUrl(const QString &target, const QString &notesFolder)
+{
+    QString name = target.section(u'#', 0, 0).section(u'|', 0, 0).trimmed();
+    if (name.isEmpty())
         return {};
-    const QString file = target.section(u'#', 0, 0).section(u'|', 0, 0);
-    return QUrl::fromEncoded("obsidian://open?vault=" + QUrl::toPercentEncoding(QFileInfo(root).fileName()) + "&file=" + QUrl::toPercentEncoding(file));
+    if (!name.endsWith(QLatin1String(".md"), Qt::CaseInsensitive))
+        name += QLatin1String(".md");
+    const QString file = resolve(name, notesFolder);
+    if (file.isEmpty())
+        return {};
+    const QString root = rootOf(notesFolder);
+    if (!root.isEmpty() && obsidianVaults().contains(root))
+        return QUrl::fromEncoded("obsidian://open?path=" + QUrl::toPercentEncoding(file));
+    return QUrl::fromLocalFile(file);
 }
 
 QString Vault::kindOf(const QString &name)

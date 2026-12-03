@@ -1,4 +1,5 @@
 #include "noteeditor.h"
+#include "vault.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QDir>
@@ -257,6 +258,52 @@ private Q_SLOTS:
         const int end = doc->toPlainText().size();
         ed->setLink(end, end, QStringLiteral("https://x.org"));
         QCOMPARE(body(), QStringLiteral("see docs! here<https://x.org>")); // bare would not read back as a link
+    }
+
+    void linkTargets()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral(".obsidian"))));
+        QFile note(dir.filePath(QStringLiteral("kde.org.md")));
+        QVERIFY(note.open(QIODevice::WriteOnly));
+        note.close();
+        ed->setNotesFolder(dir.path());
+        auto linkTo = [&](const QString &target) {
+            load(QStringLiteral("deneme"));
+            ed->setLink(0, 6, target);
+            return body();
+        };
+        QCOMPARE(linkTo(QStringLiteral("jukeboxandroid.github.io")), QStringLiteral("[deneme](https://jukeboxandroid.github.io)"));
+        QCOMPARE(linkTo(QStringLiteral("www.kde.org")), QStringLiteral("[deneme](https://www.kde.org)"));
+        QCOMPARE(linkTo(QStringLiteral("example.com/a?b=1")), QStringLiteral("[deneme](https://example.com/a?b=1)"));
+        QCOMPARE(linkTo(QStringLiteral("http://x.y")), QStringLiteral("[deneme](http://x.y)"));
+        QCOMPARE(linkTo(QStringLiteral("Shopping list")), QStringLiteral("[[Shopping list|deneme]]"));
+        QCOMPARE(linkTo(QStringLiteral("v1.2")), QStringLiteral("[[v1.2|deneme]]"));
+        QCOMPARE(linkTo(QStringLiteral("kde.org")), QStringLiteral("[[kde.org|deneme]]")); // a note goes by that name
+    }
+
+    void noteLinksOpen()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.filePath(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        QFile f(notes + QLatin1String("/Plan.md"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        // Obsidian on this computer doesn't know the vault: the file itself
+        Vault::setObsidianConfig(dir.filePath(QStringLiteral("obsidian.json")));
+        QCOMPARE(Vault::noteUrl(QStringLiteral("Plan#Part"), notes), QUrl::fromLocalFile(notes + QLatin1String("/Plan.md")));
+        QCOMPARE(Vault::noteUrl(QStringLiteral("Missing"), notes), QUrl());
+        // it does: Obsidian
+        QFile cfg(dir.filePath(QStringLiteral("obsidian.json")));
+        QVERIFY(cfg.open(QIODevice::WriteOnly));
+        cfg.write(QStringLiteral(R"({"vaults":{"abc":{"path":"%1","ts":1}}})").arg(root).toUtf8());
+        cfg.close();
+        QVERIFY(Vault::noteUrl(QStringLiteral("Plan"), notes).toString().startsWith(QLatin1String("obsidian://open?path=")));
+        QVERIFY(Vault::noteUrl(QStringLiteral("Plan"), notes).toString(QUrl::FullyEncoded).contains(QLatin1String("Plan.md")));
+        Vault::setObsidianConfig(QString());
     }
 
     void decorations()
