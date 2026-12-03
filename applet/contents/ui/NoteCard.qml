@@ -379,7 +379,11 @@ Item {
 
                 Item {
                     width: viewScroll.availableWidth
-                    implicitHeight: Math.max(blockColumn.implicitHeight + blockColumn.y + card.textMargin, viewScroll.availableHeight)
+                    // The scrolled size is the text's; the item also covers the
+                    // empty space below it, for clicks (not via implicitHeight:
+                    // that would loop through the scrollbar's width)
+                    implicitHeight: blockColumn.implicitHeight + blockColumn.y + card.textMargin
+                    height: Math.max(implicitHeight, viewScroll.availableHeight)
 
                     // Empty space below the text: edit at the end
                     MouseArea {
