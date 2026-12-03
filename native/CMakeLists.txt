@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.21)
+project(stickynotes_native LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Qml Test)
+qt_standard_project_setup(REQUIRES 6.5)
+
+set(BACKEND_SOURCES
+    src/frontmatter.h src/frontmatter.cpp
+    src/notefile.h src/notefile.cpp
+    src/notestore.h src/notestore.cpp
+)
+
+# --- QML plugin: import StickyNotes.Core -------------------------------------
+# Kept small and Qt Core only: it runs inside plasmashell.
+qt_add_qml_module(stickynotes_core
+    URI StickyNotes.Core
+    VERSION 1.0
+    PLUGIN_TARGET stickynotes_core
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/StickyNotes/Core
+    SOURCES ${BACKEND_SOURCES}
+)
+target_include_directories(stickynotes_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Qml)
+
+# --- Tests -------------------------------------------------------------------
+enable_testing()
+qt_add_executable(tst_notefile tests/tst_notefile.cpp ${BACKEND_SOURCES})
+target_include_directories(tst_notefile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tst_notefile PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+add_test(NAME tst_notefile COMMAND tst_notefile)
