@@ -1,4 +1,6 @@
 #include "frontmatter.h"
+#include "markdown.h"
+#include "notelistmodel.h"
 #include "notefile.h"
 #include "notestore.h"
 
@@ -303,7 +305,176 @@ private Q_SLOTS:
         NoteStore store;
         QCOMPARE(store.folder(), QStringLiteral("/somewhere/notes"));
     }
+    void markdownBlocks()
+    {
+        const QString body = QStringLiteral(
+            "# Shopping list\n"            // 0
+            "- [ ] milk\n"                 // 1
+            "- [x] bread\n"                // 2
+            "\t- [ ] nested **bold**\n"    // 3
+            "  continued\n"                // 4
+            "\n"                           // 5
+            "Some *text*\n"                // 6
+            "more text\n"                  // 7
+            "```\n"                        // 8
+            "- [ ] not a task\n"           // 9
+            "\n"                           // 10
+            "```\n"                        // 11
+            "1. first\n"                   // 12
+            "2) second\n"                  // 13
+            "> quote [[Target|Alias]] and [[Plain]] and [[Note#Part]] ![[img.png]]");
+        const QVariantList b = Markdown::blocks(body);
+        QStringList types;
+        for (const QVariant &v : b)
+            types << v.toMap().value(QStringLiteral("type")).toString();
+        QCOMPARE(types, (QStringList{"heading", "task", "task", "task", "text", "bullet", "bullet", "quote"}));
+
+        auto at = [&](int i, const char *key) { return b[i].toMap().value(QString::fromLatin1(key)); };
+        QCOMPARE(at(0, "level").toInt(), 1);
+        QCOMPARE(at(0, "markdown").toString(), QStringLiteral("Shopping list"));
+        QCOMPARE(at(1, "markdown").toString(), QStringLiteral("milk"));
+        QCOMPARE(at(1, "checked").toBool(), false);
+        QCOMPARE(at(1, "line").toInt(), 1);
+        QCOMPARE(at(1, "endOffset").toInt(), body.indexOf(QStringLiteral("milk")) + 4);
+        QCOMPARE(at(2, "checked").toBool(), true);
+        QCOMPARE(at(3, "indent").toInt(), 1);
+        QCOMPARE(at(3, "markdown").toString(), QStringLiteral("nested **bold** continued"));
+        QCOMPARE(at(3, "endLine").toInt(), 4);
+        QCOMPARE(at(4, "gap").toBool(), true);
+        QCOMPARE(at(4, "line").toInt(), 6);
+        QCOMPARE(at(4, "endLine").toInt(), 11); // the fence stays whole, blank line and all
+        QCOMPARE(at(4, "markdown").toString(), QStringLiteral("Some *text*  \nmore text\n```\n- [ ] not a task\n\n```"));
+        QCOMPARE(at(5, "marker").toString(), QStringLiteral("1."));
+        QCOMPARE(at(5, "gap").toBool(), false);
+        QCOMPARE(at(6, "marker").toString(), QStringLiteral("2)"));
+        QCOMPARE(at(7, "markdown").toString(), QStringLiteral("quote Alias and Plain and Note ![[img.png]]"));
+        QCOMPARE(at(7, "endOffset").toInt(), body.size());
+
+        const QVariantList q = Markdown::blocks(QStringLiteral("> one\n> two\n\n> three"));
+        QCOMPARE(q.size(), 2);
+        QCOMPARE(q[0].toMap().value(QStringLiteral("markdown")).toString(), QStringLiteral("one  \ntwo"));
+        QCOMPARE(q[0].toMap().value(QStringLiteral("endLine")).toInt(), 1);
+        QCOMPARE(q[1].toMap().value(QStringLiteral("gap")).toBool(), true);
+
+        QVERIFY(Markdown::blocks(QString()).isEmpty());
+        QCOMPARE(Markdown::blocks(QStringLiteral("#tag is not a heading")).first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("text"));
+        QCOMPARE(Markdown::blocks(QStringLiteral("---")).first().toMap().value(QStringLiteral("type")).toString(), QStringLiteral("text"));
+    }
+
+    void markdownEditing()
+    {
+        QCOMPARE(Markdown::cycleTask(QStringLiteral("buy milk")), QStringLiteral("- [ ] buy milk"));
+        QCOMPARE(Markdown::cycleTask(QStringLiteral("  buy milk")), QStringLiteral("  - [ ] buy milk"));
+        QCOMPARE(Markdown::cycleTask(QStringLiteral("  - item")), QStringLiteral("  - [ ] item"));
+        QCOMPARE(Markdown::cycleTask(QStringLiteral("- [ ] a")), QStringLiteral("- [x] a"));
+        QCOMPARE(Markdown::cycleTask(QStringLiteral("- [x] a")), QStringLiteral("- [ ] a"));
+        QCOMPARE(Markdown::cycleTask(QString()), QStringLiteral("- [ ] "));
+
+        auto cont = [](const char *line) { return Markdown::continuation(QString::fromUtf8(line)); };
+        QCOMPARE(cont("- [x] done").value("insert").toString(), QStringLiteral("\n- [ ] "));
+        QCOMPARE(cont("\t1. a").value("insert").toString(), QStringLiteral("\n\t2. "));
+        QCOMPARE(cont("9) a").value("insert").toString(), QStringLiteral("\n10) "));
+        QCOMPARE(cont("* a").value("insert").toString(), QStringLiteral("\n* "));
+        QCOMPARE(cont("- ").value("remove").toInt(), 2);
+        QCOMPARE(cont("  - [ ] ").value("remove").toInt(), 8);
+        QCOMPARE(cont("> q").value("insert").toString(), QStringLiteral("\n> "));
+        QCOMPARE(cont("> ").value("remove").toInt(), 2);
+        QVERIFY(cont("plain").isEmpty());
+        QVERIFY(cont("**bold**").isEmpty());
+
+        bool ok = false;
+        QCOMPARE(Markdown::toggleTask(QStringLiteral("a\r\n- [ ] b\r\n"), 1, &ok), QStringLiteral("a\r\n- [x] b\r\n"));
+        QVERIFY(ok);
+        Markdown::toggleTask(QStringLiteral("a\n- [ ] b"), 0, &ok);
+        QVERIFY(!ok);
+        Markdown::toggleTask(QStringLiteral("a"), 5, &ok);
+        QVERIFY(!ok);
+    }
+
+    void toggleTaskSaves()
+    {
+        NoteFile *n = open(QStringLiteral("a.md"), "---\ncolor: blue\n---\n- [ ] a\n- [ ] b");
+        QSignalSpy reloaded(n, &NoteFile::reloaded);
+        QVERIFY(n->toggleTask(1));
+        QCOMPARE(reloaded.count(), 1);
+        QVERIFY(!n->dirty());
+        QCOMPARE(readAll(file(QStringLiteral("a.md"))), QByteArray("---\ncolor: blue\n---\n- [ ] a\n- [x] b"));
+        QVERIFY(!n->toggleTask(7));
+    }
+
+    void storeRenamesNotes()
+    {
+        NoteStore::setConfigPath(file(QStringLiteral("rc")));
+        NoteStore store;
+        NoteStore other;
+        store.setFolder(m_dir->path());
+        writeInPlace(file(QStringLiteral("a.md")), "x");
+        writeInPlace(file(QStringLiteral("b.md")), "y");
+        QSignalSpy renamed(&other, &NoteStore::noteRenamed);
+
+        QCOMPARE(store.renameNote(QStringLiteral("a.md"), QStringLiteral("  Shopping list ")), QStringLiteral("Shopping list.md"));
+        QVERIFY(!QFile::exists(file(QStringLiteral("a.md"))));
+        QCOMPARE(readAll(file(QStringLiteral("Shopping list.md"))), QByteArray("x"));
+        QCOMPARE(renamed.count(), 1);
+        QCOMPARE(renamed.first(), (QVariantList{QStringLiteral("a.md"), QStringLiteral("Shopping list.md")}));
+
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral("b")), QString()); // taken
+        QVERIFY(store.lastError().contains(QLatin1String("already")));
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral("a/b")), QString());
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral("10:30")), QString());
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral(".hidden")), QString());
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral("  ")), QString());
+        QCOMPARE(renamed.count(), 1);
+        QCOMPARE(store.renameNote(QStringLiteral("Shopping list.md"), QStringLiteral("shopping List")), QStringLiteral("shopping List.md"));
+        QVERIFY(QFile::exists(file(QStringLiteral("shopping List.md"))));
+        QCOMPARE(NoteStore::titleOf(QStringLiteral("x.y.md")), QStringLiteral("x.y"));
+    }
+
+    void noteList()
+    {
+        writeInPlace(file(QStringLiteral("old.md")), "---\ncolor: pink\n---\n# Groceries\n- [ ] milk\n\n**Call** mom");
+        writeInPlace(file(QStringLiteral("new.md")), "# New\nA *very* ~~old~~ `new` [link](http://x) and [[Target|alias]] snake_case_name");
+        writeInPlace(file(QStringLiteral("old.sync-conflict-20261203-1-ABC.md")), "x");
+        writeInPlace(file(QStringLiteral("not a note.txt")), "x");
+        const QDateTime now = QDateTime::currentDateTime();
+        QFile o(file(QStringLiteral("old.md")));
+        QVERIFY(o.open(QIODevice::ReadWrite));
+        QVERIFY(o.setFileTime(now.addDays(-3), QFileDevice::FileModificationTime));
+        o.close();
+
+        NoteListModel model;
+        model.setFolder(m_dir->path());
+        QCOMPARE(model.count(), 2);
+        QCOMPARE(model.fileNameAt(0), QStringLiteral("new.md"));
+        const QModelIndex old = model.index(1);
+        QCOMPARE(old.data(NoteListModel::TitleRole).toString(), QStringLiteral("old"));
+        QCOMPARE(old.data(NoteListModel::ColorRole).toString(), QStringLiteral("pink"));
+        QCOMPARE(old.data(NoteListModel::PreviewRole).toString(), QStringLiteral("Groceries · milk · Call mom"));
+        QCOMPARE(model.indexOf(QStringLiteral("old.md")), 1);
+        // the heading repeating the title is left out, marks are dropped
+        QCOMPARE(model.index(0).data(NoteListModel::PreviewRole).toString(), QStringLiteral("A very old new link and alias snake_case_name"));
+
+        model.setFilter(QStringLiteral("MILK"));
+        QCOMPARE(model.count(), 1);
+        QCOMPARE(model.fileNameAt(0), QStringLiteral("old.md"));
+        model.setFilter(QString());
+
+        writeAtomically(file(QStringLiteral("third.md")), "3");
+        QTRY_COMPARE(model.count(), 3);
+    }
+
+    void ages()
+    {
+        const QDateTime now(QDate(2026, 12, 3), QTime(18, 0));
+        QCOMPARE(NoteListModel::age(now.addSecs(-20), now), QStringLiteral("now"));
+        QCOMPARE(NoteListModel::age(now.addSecs(-5 * 60), now), QStringLiteral("5 min"));
+        QCOMPARE(NoteListModel::age(now.addSecs(-3 * 3600), now), QStringLiteral("3 h"));
+        QCOMPARE(NoteListModel::age(now.addDays(-1), now), QStringLiteral("Yesterday"));
+        QCOMPARE(NoteListModel::age(now.addDays(-3), now), QStringLiteral("Mon"));
+        QCOMPARE(NoteListModel::age(now.addDays(-30), now), QStringLiteral("3 Nov"));
+        QCOMPARE(NoteListModel::age(now.addYears(-1), now), QStringLiteral("3 Dec 2025"));
+    }
 };
 
-QTEST_GUILESS_MAIN(TestNoteFile)
+QTEST_MAIN(TestNoteFile)
 #include "tst_notefile.moc"

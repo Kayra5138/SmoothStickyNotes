@@ -29,6 +29,12 @@ public:
     // Creates "Note <date> <time>.md" (made unique) with the given color and
     // returns its file name, or an empty string (see lastError)
     Q_INVOKABLE QString createNote(const QString &color);
+    // Renames a note file in the folder to "<title>.md" and tells every widget
+    // (noteRenamed). Returns the new file name, or an empty string (lastError).
+    Q_INVOKABLE QString renameNote(const QString &fileName, const QString &title);
+    // The title shown for a note file: its name without ".md"
+    Q_INVOKABLE static QString titleOf(const QString &fileName);
+
     // Turns a file:// URL from a dialog into a local path
     Q_INVOKABLE static QString toLocalPath(const QString &urlOrPath);
 
@@ -38,6 +44,7 @@ public:
 Q_SIGNALS:
     void folderChanged();
     void lastErrorChanged();
+    void noteRenamed(const QString &oldFileName, const QString &newFileName);
 
 private:
     void setLastError(const QString &e);

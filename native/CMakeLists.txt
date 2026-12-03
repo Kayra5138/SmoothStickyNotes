@@ -7,17 +7,21 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Qml Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick Test)
 qt_standard_project_setup(REQUIRES 6.5)
 
 set(BACKEND_SOURCES
     src/frontmatter.h src/frontmatter.cpp
     src/notefile.h src/notefile.cpp
     src/notestore.h src/notestore.cpp
+    src/notelistmodel.h src/notelistmodel.cpp
+    src/markdown.h src/markdown.cpp
+    src/markdownhighlighter.h src/markdownhighlighter.cpp
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------
-# Kept small and Qt Core only: it runs inside plasmashell.
+# Kept small (Qt Core, plus Gui/Quick for the editor coloring): it runs
+# inside plasmashell.
 qt_add_qml_module(stickynotes_core
     URI StickyNotes.Core
     VERSION 1.0
@@ -26,11 +30,11 @@ qt_add_qml_module(stickynotes_core
     SOURCES ${BACKEND_SOURCES}
 )
 target_include_directories(stickynotes_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Qml)
+target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 
 # --- Tests -------------------------------------------------------------------
 enable_testing()
 qt_add_executable(tst_notefile tests/tst_notefile.cpp ${BACKEND_SOURCES})
 target_include_directories(tst_notefile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(tst_notefile PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+target_link_libraries(tst_notefile PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
 add_test(NAME tst_notefile COMMAND tst_notefile)

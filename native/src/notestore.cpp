@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QList>
 #include <QSettings>
 #include <QStandardPaths>
@@ -132,6 +133,50 @@ QString NoteStore::createNote(const QString &color)
     }
     setLastError(tr("Too many notes named %1").arg(base));
     return {};
+}
+
+QString NoteStore::titleOf(const QString &fileName)
+{
+    return fileName.endsWith(QLatin1String(".md"), Qt::CaseInsensitive) ? fileName.chopped(3) : fileName;
+}
+
+QString NoteStore::renameNote(const QString &fileName, const QString &title)
+{
+    const QString t = title.trimmed();
+    if (t.isEmpty()) {
+        setLastError(tr("A note needs a name."));
+        return {};
+    }
+    // Characters that break paths, Android or Syncthing
+    static const QString forbidden = QStringLiteral("/\\:*?\"<>|");
+    for (QChar c : t) {
+        if (forbidden.contains(c) || c.unicode() < 0x20) {
+            setLastError(tr("A note name can't contain / \\ : * ? \" < > |"));
+            return {};
+        }
+    }
+    if (t.startsWith(u'.')) {
+        setLastError(tr("A note name can't start with a dot."));
+        return {};
+    }
+    const QString newName = t + QLatin1String(".md");
+    if (newName == fileName)
+        return newName;
+    const QDir dir(folder());
+    // A case-only change is the same file on some file systems: QFile::rename handles it
+    if (QFileInfo::exists(dir.filePath(newName)) && newName.compare(fileName, Qt::CaseInsensitive) != 0) {
+        setLastError(tr("There is already a note called \"%1\".").arg(t));
+        return {};
+    }
+    QFile f(dir.filePath(fileName));
+    if (!f.rename(dir.filePath(newName))) {
+        setLastError(tr("Could not rename %1: %2").arg(fileName, f.errorString()));
+        return {};
+    }
+    setLastError({});
+    for (NoteStore *n : std::as_const(instances()))
+        Q_EMIT n->noteRenamed(fileName, newName);
+    return newName;
 }
 
 void NoteStore::setLastError(const QString &e)

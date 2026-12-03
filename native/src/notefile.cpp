@@ -1,4 +1,5 @@
 #include "notefile.h"
+#include "markdown.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -81,8 +82,7 @@ void NoteFile::setFolder(const QString &folder)
     const QString clean = folder.isEmpty() ? QString() : QDir::cleanPath(folder);
     if (clean == m_folder)
         return;
-    if (m_dirty && (m_status == Ready || m_status == Error))
-        save();
+    flushBeforeSwitch();
     m_folder = clean;
     Q_EMIT folderChanged();
     Q_EMIT pathChanged();
@@ -93,12 +93,22 @@ void NoteFile::setFileName(const QString &fileName)
 {
     if (fileName == m_fileName)
         return;
-    if (m_dirty && (m_status == Ready || m_status == Error))
-        save();
+    flushBeforeSwitch();
     m_fileName = fileName;
     Q_EMIT fileNameChanged();
     Q_EMIT pathChanged();
     scheduleLoad();
+}
+
+void NoteFile::flushBeforeSwitch()
+{
+    if (!m_dirty)
+        return;
+    if ((m_status == Ready || m_status == Error) && save())
+        return;
+    // Could not save where it belongs: keep the text, the next load drops it
+    writeRecoveryCopy();
+    setDirty(false);
 }
 
 void NoteFile::setSaveDelay(int ms)
@@ -191,11 +201,13 @@ void NoteFile::apply(const QByteArray &bytes)
     m_diskHash = sha1(bytes);
     m_pendingDisk.clear();
     m_saveTimer.stop();
+    setDirty(false);
     Q_EMIT bodyChanged();
+    // Views take the new text first; only then may other changes (a new
+    // color restyles the editor) reach them
+    Q_EMIT reloaded();
     if (color() != oldColor)
         Q_EMIT colorChanged();
-    Q_EMIT reloaded();
-    setDirty(false);
 }
 
 void NoteFile::watch()
@@ -287,6 +299,21 @@ bool NoteFile::keepMine()
         return false;
     }
     return writeOut();
+}
+
+bool NoteFile::toggleTask(int line)
+{
+    bool ok = false;
+    const QString body = Markdown::toggleTask(m_note.body, line, &ok);
+    if (!ok)
+        return false;
+    m_note.body = body;
+    Q_EMIT bodyChanged();
+    Q_EMIT reloaded();
+    setDirty(true);
+    if (m_status == Ready || m_status == Error)
+        save();
+    return true;
 }
 
 void NoteFile::useFile()

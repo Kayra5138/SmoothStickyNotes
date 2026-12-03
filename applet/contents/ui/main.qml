@@ -17,6 +17,7 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
 
     property string createError: ""
+    property string renameError: ""
 
     NoteFile {
         id: noteDoc
@@ -28,15 +29,41 @@ PlasmoidItem {
     function ensureNote() {
         if (Plasmoid.configuration.noteFile)
             return;
+        newNote();
+    }
+    Component.onCompleted: ensureNote()
+
+    function newNote() {
         const name = NoteStore.createNote("glass");
         if (name === "") {
             createError = NoteStore.lastError;
             return;
         }
         createError = "";
-        Plasmoid.configuration.noteFile = name;
+        openNote(name);
     }
-    Component.onCompleted: ensureNote()
+
+    function openNote(fileName) {
+        noteDoc.save();
+        Plasmoid.configuration.noteFile = fileName;
+    }
+
+    function rename(title) {
+        noteDoc.save();
+        if (NoteStore.renameNote(noteDoc.fileName, title) === "")
+            renameError = NoteStore.lastError;
+        else
+            renameError = "";
+    }
+
+    // Renamed here or in another widget showing the same note: follow it
+    Connections {
+        target: NoteStore
+        function onNoteRenamed(oldFileName, newFileName) {
+            if (Plasmoid.configuration.noteFile === oldFileName)
+                Plasmoid.configuration.noteFile = newFileName;
+        }
+    }
 
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
@@ -49,7 +76,12 @@ PlasmoidItem {
     fullRepresentation: NoteCard {
         note: noteDoc
         createError: root.createError
+        renameError: root.renameError
         onRetryCreate: root.ensureNote()
+        onOpenNote: fileName => root.openNote(fileName)
+        onNewNote: root.newNote()
+        onRename: title => root.rename(title)
+        onDismissRenameError: root.renameError = ""
 
         Layout.minimumWidth: Kirigami.Units.gridUnit * 7
         Layout.minimumHeight: Kirigami.Units.gridUnit * 5
