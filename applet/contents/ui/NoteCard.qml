@@ -50,7 +50,9 @@ Item {
     property bool editOnLoad: false
     // The note the editor holds; its changes go back only to that one
     property string loadedPath: ""
-    readonly property bool writing: editor.activeFocus || linkEditor.opened || formatBar.menuOpen
+    // While writing: the format bar shows. It outlives a moment without focus,
+    // so a click on it that briefly takes the focus still lands.
+    readonly property bool writing: editor.activeFocus || focusGrace.running || linkEditor.opened || formatBar.menuOpen
     readonly property bool active: hover.hovered || colorPopup.opened || picker.opened || titleField.activeFocus || recorder.recording
     // Formats where the cursor is, for the format bar
     // (revision: asked again after every change)
@@ -197,6 +199,11 @@ Item {
 
     HoverHandler {
         id: hover
+    }
+
+    Timer {
+        id: focusGrace
+        interval: 400
     }
 
     Recorder {
@@ -627,7 +634,10 @@ Item {
                     }
 
                     onActiveFocusChanged: {
-                        if (!activeFocus && card.note)
+                        if (activeFocus)
+                            return;
+                        focusGrace.restart();
+                        if (card.note)
                             card.note.save();
                     }
                     Keys.onPressed: event => card.handleKey(event)
@@ -721,6 +731,7 @@ Item {
                 onBlockType: t => card.applyBlockType(t)
                 onLink: card.editLink()
                 onMenuClosed: editor.forceActiveFocus()
+                onTouched: editor.forceActiveFocus()
 
                 Behavior on Layout.preferredHeight {
                     NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
@@ -761,7 +772,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 10
                 Layout.leftMargin: Kirigami.Units.smallSpacing
-                text: card.linkHere ? card.linkHere.href : ""
+                text: !card.linkHere ? "" : card.linkHere.kind === "note" && card.linkHere.url === "" ? card.linkHere.href + " (not found)" : card.linkHere.href
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 font: Kirigami.Theme.smallFont

@@ -3,6 +3,7 @@
 
 #include <QAbstractTextDocumentLayout>
 #include <QFontDatabase>
+#include <QRegularExpression>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -137,9 +138,16 @@ QString lessQuote(const QString &prefix)
     return last <= 0 ? QString() : prefix.left(last).trimmed().isEmpty() ? QString() : prefix.left(last);
 }
 
-bool looksLikeUrl(const QString &t)
+bool hasScheme(const QString &t)
 {
-    return t.contains(QLatin1String("://")) || t.startsWith(QLatin1String("www."), Qt::CaseInsensitive) || t.startsWith(QLatin1String("mailto:"), Qt::CaseInsensitive);
+    return t.contains(QLatin1String("://")) || t.startsWith(QLatin1String("mailto:"), Qt::CaseInsensitive);
+}
+
+// "jukeboxandroid.github.io", "kde.org/plasma": a web address without its https://
+bool looksLikeDomain(const QString &t)
+{
+    static const QRegularExpression domain(QStringLiteral(R"(^(?:www\.)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,24}(?::[0-9]{1,5})?(?:[/?#]\S*)?$)"));
+    return domain.match(t).hasMatch();
 }
 
 } // namespace
@@ -1221,9 +1229,11 @@ int NoteEditor::setLink(int start, int end, const QString &target)
     Md::Link kind = Md::Link::None;
     QString href;
     if (!t.isEmpty()) {
-        if (looksLikeUrl(t)) {
+        // a web address, unless a note goes by that name
+        const bool isNote = !Vault::resolve(t.endsWith(QLatin1String(".md"), Qt::CaseInsensitive) ? t : t + QLatin1String(".md"), m_notesFolder).isEmpty();
+        if (hasScheme(t) || (!isNote && looksLikeDomain(t))) {
             kind = Md::Link::Url;
-            href = t.startsWith(QLatin1String("www."), Qt::CaseInsensitive) ? QStringLiteral("https://") + t : t;
+            href = hasScheme(t) ? t : QStringLiteral("https://") + t;
         } else {
             kind = Md::Link::Wiki;
             href = t.endsWith(QLatin1String(".md"), Qt::CaseInsensitive) ? t.chopped(3) : t;
@@ -1304,7 +1314,7 @@ QVariantMap NoteEditor::linkAt(int pos) const
     switch (kind) {
     case Md::Link::Wiki:
     case Md::Link::Embed:
-        url = Vault::obsidianUrl(href, m_notesFolder).toString(QUrl::FullyEncoded);
+        url = Vault::noteUrl(href, m_notesFolder).toString(QUrl::FullyEncoded);
         break;
     default:
         url = Md::linkUrl(href);

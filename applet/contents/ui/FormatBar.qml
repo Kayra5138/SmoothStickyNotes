@@ -21,6 +21,9 @@ Flickable {
     signal blockType(string type)
     signal link()
     signal menuClosed()
+    // a button is pressed: the text should have the focus back (on the
+    // desktop, a click in a widget can hand the focus to the widget itself)
+    signal touched()
 
     implicitHeight: row.implicitHeight + Kirigami.Units.smallSpacing * 2
     contentWidth: row.implicitWidth + Kirigami.Units.smallSpacing * 2
@@ -39,6 +42,7 @@ Flickable {
             objectName: "boldButton"
             label: "B"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.bold === true
             toolTip: "Bold (Ctrl+B)"
             onClicked: bar.format(NoteEditor.Bold)
@@ -47,6 +51,7 @@ Flickable {
             label: "I"
             labelItalic: true
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.italic === true
             toolTip: "Italic (Ctrl+I)"
             onClicked: bar.format(NoteEditor.Italic)
@@ -55,6 +60,7 @@ Flickable {
             label: "S"
             labelStrike: true
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.strike === true
             toolTip: "Strikethrough (Ctrl+Shift+X)"
             onClicked: bar.format(NoteEditor.Strike)
@@ -62,6 +68,7 @@ Flickable {
         FormatButton {
             iconName: "draw-highlight"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.highlight === true
             toolTip: "Highlight (Ctrl+Shift+H)"
             onClicked: bar.format(NoteEditor.Highlight)
@@ -69,6 +76,7 @@ Flickable {
         FormatButton {
             iconName: "format-text-code"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.code === true
             toolTip: "Code (Ctrl+E)"
             onClicked: bar.format(NoteEditor.Code)
@@ -77,6 +85,7 @@ Flickable {
             objectName: "linkButton"
             iconName: "insert-link"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.link === true
             toolTip: "Link (Ctrl+K)"
             onClicked: bar.link()
@@ -95,6 +104,7 @@ Flickable {
             objectName: "headingButton"
             label: bar.looks.block !== undefined && bar.looks.block.startsWith("h") ? bar.looks.block.toUpperCase() : "H"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.block !== undefined && bar.looks.block.startsWith("h")
             toolTip: "Heading (Ctrl+1, 2, 3; Ctrl+0 for text)"
             onClicked: headingMenu.popup(headingButton, 0, -headingMenu.implicitHeight)
@@ -118,6 +128,7 @@ Flickable {
         FormatButton {
             iconName: "format-list-unordered"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.block === "bullet"
             toolTip: "Bulleted list"
             onClicked: bar.blockType("bullet")
@@ -125,6 +136,7 @@ Flickable {
         FormatButton {
             iconName: "format-list-ordered"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.block === "ordered"
             toolTip: "Numbered list"
             onClicked: bar.blockType("ordered")
@@ -133,6 +145,7 @@ Flickable {
             objectName: "taskButton"
             iconName: "checkbox"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.block === "task"
             toolTip: "Checklist (Ctrl+Enter)"
             onClicked: bar.blockType("task")
@@ -140,6 +153,7 @@ Flickable {
         FormatButton {
             iconName: "format-text-blockquote"
             ink: bar.ink
+            onPressed: bar.touched()
             on: bar.looks.quote === true
             toolTip: "Quote"
             onClicked: bar.blockType("quote")
