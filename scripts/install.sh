@@ -14,6 +14,7 @@ command -v ninja >/dev/null 2>&1 && GENERATOR="Ninja"
 [ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT/native" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/build"
 QT_QPA_PLATFORM=offscreen "$ROOT/build/tst_notefile" -silent
+"$ROOT/native/tests/run-qml-tests.sh" -silent
 
 # plasmashell keeps the old .so mapped: never overwrite it in place. Copy each
 # file next to its destination, then rename over it (atomic, old inode survives).
