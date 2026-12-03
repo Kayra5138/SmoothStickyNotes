@@ -3,8 +3,17 @@
 #include "notelistmodel.h"
 #include "notefile.h"
 #include "notestore.h"
+#include "audioplayer.h"
+#include "recorder.h"
+#include "vault.h"
 
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
+#include <QImage>
+#include <QMimeData>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QFile>
 #include <QSaveFile>
 #include <QSignalSpy>
@@ -19,6 +28,15 @@ QByteArray readAll(const QString &path)
     if (!f.open(QIODevice::ReadOnly))
         return {};
     return f.readAll();
+}
+
+void writeExecutable(const QString &path, const QByteArray &script)
+{
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(script);
+    f.close();
+    QVERIFY(f.setPermissions(f.permissions() | QFileDevice::ExeOwner));
 }
 
 void writeInPlace(const QString &path, const QByteArray &bytes)
@@ -461,6 +479,261 @@ private Q_SLOTS:
 
         writeAtomically(file(QStringLiteral("third.md")), "3");
         QTRY_COMPARE(model.count(), 3);
+    }
+
+    void markdownEmbeds()
+    {
+        auto first = [](const char *text) { return Markdown::blocks(QString::fromUtf8(text)).first().toMap(); };
+        QCOMPARE(first("![[photo.png]]").value("type").toString(), QStringLiteral("image"));
+        QCOMPARE(first("![[photo.png]]").value("target").toString(), QStringLiteral("photo.png"));
+        QCOMPARE(first("  ![[photo.png|300]] ").value("width").toInt(), 300);
+        QCOMPARE(first("![[photo.png|300x200]]").value("width").toInt(), 300);
+        QCOMPARE(first("![[Voice note 2026-12-03 18.15.10.mp3]]").value("type").toString(), QStringLiteral("audio"));
+        QCOMPARE(first("![[Recording 20261203.webm]]").value("type").toString(), QStringLiteral("audio"));
+        QCOMPARE(first("![[paper.pdf]]").value("type").toString(), QStringLiteral("file"));
+        QCOMPARE(first("![[Other note]]").value("type").toString(), QStringLiteral("text"));
+        QCOMPARE(first("![[Other note.md]]").value("type").toString(), QStringLiteral("text"));
+        const QVariantMap md = first("![shot|200](sub/a%20b.png)");
+        QCOMPARE(md.value("type").toString(), QStringLiteral("image"));
+        QCOMPARE(md.value("target").toString(), QStringLiteral("sub/a b.png"));
+        QCOMPARE(md.value("width").toInt(), 200);
+        QCOMPARE(first("![x](https://example.com/x.png)").value("type").toString(), QStringLiteral("text"));
+        QCOMPARE(first("see ![[a.png]] here").value("type").toString(), QStringLiteral("text"));
+
+        const QVariantList b = Markdown::blocks(QStringLiteral("text\n![[a.png]]\nmore"));
+        QCOMPARE(b.size(), 3);
+        QCOMPARE(b[1].toMap().value("line").toInt(), 1);
+        QCOMPARE(b[2].toMap().value("type").toString(), QStringLiteral("text"));
+    }
+
+    void vaultFolders()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QCOMPARE(Vault::rootOf(notes), QString()); // no .obsidian yet
+        QCOMPARE(Vault::attachmentFolder(notes), notes + QLatin1String("/attachments"));
+
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        QCOMPARE(Vault::rootOf(notes), root);
+        QCOMPARE(Vault::attachmentFolder(notes), root); // no app.json: vault root
+        auto setting = [&](const char *json) { writeInPlace(root + QLatin1String("/.obsidian/app.json"), json); };
+        setting(R"({"attachmentFolderPath": "_ekler", "other": 1})");
+        QCOMPARE(Vault::attachmentFolder(notes), root + QLatin1String("/_ekler"));
+        setting(R"({"attachmentFolderPath": "./"})");
+        QCOMPARE(Vault::attachmentFolder(notes), notes);
+        setting(R"({"attachmentFolderPath": "./img"})");
+        QCOMPARE(Vault::attachmentFolder(notes), notes + QLatin1String("/img"));
+        setting(R"({"attachmentFolderPath": "/"})");
+        QCOMPARE(Vault::attachmentFolder(notes), root);
+    }
+
+    void vaultResolves()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/_ekler")));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/Projects/deep/er")));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.trash")));
+        writeInPlace(root + QLatin1String("/.obsidian/app.json"), R"({"attachmentFolderPath": "_ekler"})");
+        writeInPlace(root + QLatin1String("/_ekler/a.png"), "a");
+        writeInPlace(notes + QLatin1String("/b.png"), "b");
+        writeInPlace(root + QLatin1String("/Projects/deep/er/c.png"), "c");
+        writeInPlace(root + QLatin1String("/.trash/d.png"), "d");
+
+        QCOMPARE(Vault::resolve(QStringLiteral("a.png"), notes), root + QLatin1String("/_ekler/a.png"));
+        QCOMPARE(Vault::resolve(QStringLiteral("a.png|300"), notes), root + QLatin1String("/_ekler/a.png"));
+        QCOMPARE(Vault::resolve(QStringLiteral("b.png"), notes), notes + QLatin1String("/b.png"));
+        QCOMPARE(Vault::resolve(QStringLiteral("c.png"), notes), root + QLatin1String("/Projects/deep/er/c.png"));
+        QCOMPARE(Vault::resolve(QStringLiteral("Projects/deep/er/c.png"), notes), root + QLatin1String("/Projects/deep/er/c.png"));
+        QCOMPARE(Vault::resolve(QStringLiteral("d.png"), notes), QString()); // hidden folders are not searched
+        QCOMPARE(Vault::resolve(QStringLiteral("nope.png"), notes), QString());
+    }
+
+    void vaultImports()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        writeInPlace(root + QLatin1String("/.obsidian/app.json"), R"({"attachmentFolderPath": "_ekler"})");
+        QVERIFY(QDir().mkpath(file(QStringLiteral("outside"))));
+        writeInPlace(file(QStringLiteral("outside/photo.png")), "one");
+        QVERIFY(QDir().mkpath(file(QStringLiteral("other"))));
+        writeInPlace(file(QStringLiteral("other/photo.png")), "two");
+        writeInPlace(root + QLatin1String("/inside.pdf"), "pdf");
+
+        auto import = [&](const QStringList &paths) {
+            QVariantList urls;
+            for (const QString &p : paths)
+                urls << QUrl::fromLocalFile(p);
+            return Vault::importFiles(urls, notes);
+        };
+        QVariantMap r = import({file(QStringLiteral("outside/photo.png"))});
+        QCOMPARE(r.value("embeds").toStringList(), QStringList{QStringLiteral("![[photo.png]]")});
+        QCOMPARE(readAll(root + QLatin1String("/_ekler/photo.png")), QByteArray("one"));
+        QVERIFY(QFile::exists(file(QStringLiteral("outside/photo.png")))); // copied, not moved
+
+        r = import({file(QStringLiteral("outside/photo.png"))}); // same file again: reused
+        QCOMPARE(r.value("embeds").toStringList(), QStringList{QStringLiteral("![[photo.png]]")});
+        r = import({file(QStringLiteral("other/photo.png"))}); // same name, other picture
+        QCOMPARE(r.value("embeds").toStringList(), QStringList{QStringLiteral("![[photo 1.png]]")});
+        QCOMPARE(readAll(root + QLatin1String("/_ekler/photo 1.png")), QByteArray("two"));
+
+        r = import({root + QLatin1String("/inside.pdf")}); // already in the vault: linked
+        QCOMPARE(r.value("embeds").toStringList(), QStringList{QStringLiteral("![[inside.pdf]]")});
+        QVERIFY(!QFile::exists(root + QLatin1String("/_ekler/inside.pdf")));
+
+        r = Vault::importFiles({QUrl(QStringLiteral("https://example.com/x.png"))}, notes);
+        QVERIFY(r.value("embeds").toStringList().isEmpty());
+        QVERIFY(!r.value("error").toString().isEmpty());
+    }
+
+    void vaultPastes()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        writeInPlace(root + QLatin1String("/.obsidian/app.json"), R"({"attachmentFolderPath": "_ekler"})");
+        QClipboard *cb = QGuiApplication::clipboard();
+
+        cb->setText(QStringLiteral("just text"));
+        QVERIFY(!Vault::clipboardHasAttachment());
+
+        QImage img(4, 3, QImage::Format_ARGB32);
+        img.fill(Qt::red);
+        cb->setImage(img);
+        QVERIFY(Vault::clipboardHasAttachment());
+        QVariantMap r = Vault::pasteFromClipboard(notes);
+        const QStringList embeds = r.value("embeds").toStringList();
+        QCOMPARE(embeds.size(), 1);
+        QVERIFY(embeds.first().startsWith(QLatin1String("![[Pasted image ")));
+        const QString name = embeds.first().mid(3, embeds.first().size() - 5);
+        QImage back(root + QLatin1String("/_ekler/") + name);
+        QCOMPARE(back.size(), QSize(4, 3));
+        QCOMPARE(Vault::imageSize(root + QLatin1String("/_ekler/") + name), QSize(4, 3));
+        QVERIFY(!Vault::imageSize(file(QStringLiteral("nothing.png"))).isValid());
+
+        writeInPlace(file(QStringLiteral("copied.txt")), "x");
+        auto *mime = new QMimeData;
+        mime->setUrls({QUrl::fromLocalFile(file(QStringLiteral("copied.txt")))});
+        mime->setText(file(QStringLiteral("copied.txt")));
+        cb->setMimeData(mime);
+        QVERIFY(Vault::clipboardHasAttachment());
+        r = Vault::pasteFromClipboard(notes);
+        QCOMPARE(r.value("embeds").toStringList(), QStringList{QStringLiteral("![[copied.txt]]")});
+    }
+
+    void recorderKeepsRecording()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        writeInPlace(root + QLatin1String("/.obsidian/app.json"), R"({"attachmentFolderPath": "_ekler"})");
+        // Writes into the file it is given until SIGTERM, like pw-record
+        writeExecutable(file(QStringLiteral("fake-record")),
+                        "#!/bin/sh\nfor a; do last=$a; done\ntrap 'printf end >> \"$last\"; exit 0' TERM\nprintf start > \"$last\"\nwhile :; do sleep 0.02; done\n");
+
+        Recorder rec;
+        rec.setProperty("program", file(QStringLiteral("fake-record")));
+        rec.setProperty("scratchFolder", file(QStringLiteral("scratch")));
+        QSignalSpy finished(&rec, &Recorder::finished);
+        QVERIFY(rec.start(notes));
+        QVERIFY(rec.recording());
+        QTRY_VERIFY(rec.elapsed() >= 250);
+        // Nothing in the vault until it is done
+        QVERIFY(!QFileInfo::exists(root + QLatin1String("/_ekler")) || QDir(root + QLatin1String("/_ekler")).isEmpty());
+        rec.stop();
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(!rec.recording());
+        const QString embed = finished.first().first().toString();
+        QVERIFY(embed.startsWith(QLatin1String("![[Voice note ")) && embed.endsWith(QLatin1String(".mp3]]")));
+        const QString name = embed.mid(3, embed.size() - 5);
+        QCOMPARE(readAll(root + QLatin1String("/_ekler/") + name), QByteArray("startend"));
+        QVERIFY(QDir(file(QStringLiteral("scratch"))).isEmpty(QDir::Files));
+        QVERIFY(rec.error().isEmpty());
+
+        // Cancelled: nothing is kept
+        QVERIFY(rec.start(notes));
+        rec.cancel();
+        QTRY_VERIFY(!rec.recording());
+        QTest::qWait(100);
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(QDir(root + QLatin1String("/_ekler")).entryList(QDir::Files).size(), 1);
+        QVERIFY(QDir(file(QStringLiteral("scratch"))).isEmpty(QDir::Files));
+
+        // The program quits by itself: what it wrote is kept, and said
+        writeExecutable(file(QStringLiteral("quits")), "#!/bin/sh\nfor a; do last=$a; done\nprintf short > \"$last\"\necho 'no microphone' >&2\nexit 1\n");
+        rec.setProperty("program", file(QStringLiteral("quits")));
+        rec.start(notes);
+        QTRY_COMPARE(finished.count(), 2);
+        QVERIFY(rec.error().contains(QLatin1String("no microphone")));
+
+        // No such program
+        rec.setProperty("program", file(QStringLiteral("does-not-exist")));
+        QVERIFY(!rec.start(notes));
+        QVERIFY(!rec.error().isEmpty());
+        QVERIFY(!rec.recording());
+    }
+
+    void playerPlays()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty())
+            QSKIP("needs ffmpeg");
+        const QString wav = file(QStringLiteral("tone.wav"));
+        QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-loglevel"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+                                                             QStringLiteral("-i"), QStringLiteral("sine=frequency=440:duration=2"), wav}), 0);
+        // Takes the sound and pretends to play it for a second
+        // (refusing headerless sound on stdin without --raw, as pw-play does)
+        writeExecutable(file(QStringLiteral("fake-play")), R"SH(#!/bin/sh
+case " $* " in *" - "*) case " $* " in *" --raw "*) ;; *) echo "stdin needs --raw" >&2; exit 1;; esac;; esac
+cat > /dev/null
+sleep 1
+)SH");
+
+        AudioPlayer a;
+        a.setProperty("output", file(QStringLiteral("fake-play")));
+        a.setSource(wav);
+        QTRY_VERIFY(a.duration() > 1900 && a.duration() < 2100);
+        a.play();
+        QVERIFY(a.playing());
+        QTRY_VERIFY(a.position() > 200);
+        a.pause();
+        QVERIFY(!a.playing());
+        const int paused = a.position();
+        QTest::qWait(200);
+        QCOMPARE(a.position(), paused);
+        a.seek(1500);
+        QCOMPARE(a.position(), 1500);
+        a.play();
+        QTRY_VERIFY(a.position() > 1600);
+        QTRY_VERIFY_WITH_TIMEOUT(!a.playing(), 3000); // the output finished
+        QCOMPARE(a.position(), 0);
+        QVERIFY2(a.error().isEmpty(), qPrintable(a.error()));
+
+        // One at a time
+        AudioPlayer b;
+        b.setProperty("output", file(QStringLiteral("fake-play")));
+        b.setSource(wav);
+        a.play();
+        b.play();
+        QVERIFY(!a.playing());
+        QVERIFY(b.playing());
+        b.pause();
+
+        // Not audio: said, not silent
+        writeInPlace(file(QStringLiteral("broken.mp3")), "not audio at all");
+        AudioPlayer c;
+        c.setProperty("output", file(QStringLiteral("fake-play")));
+        c.setSource(file(QStringLiteral("broken.mp3")));
+        c.play();
+        QTRY_VERIFY_WITH_TIMEOUT(!c.playing(), 3000);
+        QVERIFY(c.error().contains(QLatin1String("broken.mp3")));
+
     }
 
     void ages()

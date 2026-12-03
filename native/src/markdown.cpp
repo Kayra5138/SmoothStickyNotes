@@ -1,4 +1,8 @@
 #include "markdown.h"
+#include "vault.h"
+
+#include <QFileInfo>
+#include <QUrl>
 
 #include <QRegularExpression>
 
@@ -28,6 +32,46 @@ const QRegularExpression &quoteRe()
 {
     static const QRegularExpression re(QStringLiteral(R"(^(\s*>\s?)(.*)$)"));
     return re;
+}
+
+// "![[photo.png|300]]" or "![alt|300](photo.png)" alone on a line
+const QRegularExpression &wikiEmbedRe()
+{
+    static const QRegularExpression re(QStringLiteral(R"(^\s*!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]\s*$)"));
+    return re;
+}
+
+const QRegularExpression &mdEmbedRe()
+{
+    static const QRegularExpression re(QStringLiteral(R"(^\s*!\[([^\]]*)\]\(<?([^)>]+)>?\)\s*$)"));
+    return re;
+}
+
+// An attachment block, or an empty map (a note embed, a web image: left as text)
+QVariantMap embedBlock(const QString &line)
+{
+    QString target;
+    QString size;
+    QRegularExpressionMatch m = wikiEmbedRe().match(line);
+    if (m.hasMatch()) {
+        target = m.captured(1).section(u'#', 0, 0).trimmed();
+        size = m.captured(2).trimmed();
+    } else if ((m = mdEmbedRe().match(line)).hasMatch()) {
+        target = QUrl::fromPercentEncoding(m.captured(2).trimmed().toUtf8());
+        if (target.contains(QLatin1String("://")))
+            return {};
+        size = m.captured(1).section(u'|', 1).trimmed();
+    } else {
+        return {};
+    }
+    const QString suffix = QFileInfo(target).suffix().toLower();
+    if (suffix.isEmpty() || suffix == QLatin1String("md"))
+        return {};
+    QVariantMap b;
+    b[QStringLiteral("type")] = Vault::kindOf(target);
+    b[QStringLiteral("target")] = target;
+    b[QStringLiteral("width")] = size.section(u'x', 0, 0).toInt(); // "300" or "300x200"; 0 = natural
+    return b;
 }
 
 bool isFence(const QString &line)
@@ -151,6 +195,14 @@ QVariantList blocks(const QString &body)
         if (line.trimmed().isEmpty()) {
             flushText(i - 1);
             gap = true;
+            afterListItem = false;
+            continue;
+        }
+
+        QVariantMap embed = embedBlock(line);
+        if (!embed.isEmpty()) {
+            flushText(i - 1);
+            add(embed, i, i);
             afterListItem = false;
             continue;
         }

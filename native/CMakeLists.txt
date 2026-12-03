@@ -17,11 +17,15 @@ set(BACKEND_SOURCES
     src/notelistmodel.h src/notelistmodel.cpp
     src/markdown.h src/markdown.cpp
     src/markdownhighlighter.h src/markdownhighlighter.cpp
+    src/vault.h src/vault.cpp
+    src/recorder.h src/recorder.cpp
+    src/audioplayer.h src/audioplayer.cpp
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------
-# Kept small (Qt Core, plus Gui/Quick for the editor coloring): it runs
-# inside plasmashell.
+# Kept small (Qt Core, plus Gui/Quick for the editor coloring and the
+# clipboard): it runs inside plasmashell. Sound is recorded and played by
+# separate processes (pw-record, ffmpeg + pw-play), never in here.
 qt_add_qml_module(stickynotes_core
     URI StickyNotes.Core
     VERSION 1.0
