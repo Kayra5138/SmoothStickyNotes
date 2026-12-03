@@ -30,6 +30,9 @@ public:
     Q_INVOKABLE static QUrl urlOf(const QString &path) { return QUrl::fromLocalFile(path); }
     // A picture's size from its header (cheap), or an invalid size
     Q_INVOKABLE static QSize imageSize(const QString &path);
+    // obsidian://open?… for a note name ("Note", "Note#Heading"), or an empty
+    // url when the notes are not in a vault
+    Q_INVOKABLE static QUrl obsidianUrl(const QString &target, const QString &notesFolder);
     // "image", "audio" or "file", from the name
     Q_INVOKABLE static QString kindOf(const QString &name);
 

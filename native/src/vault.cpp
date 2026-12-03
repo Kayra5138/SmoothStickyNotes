@@ -133,6 +133,15 @@ QSize Vault::imageSize(const QString &path)
     return size;
 }
 
+QUrl Vault::obsidianUrl(const QString &target, const QString &notesFolder)
+{
+    const QString root = rootOf(notesFolder);
+    if (root.isEmpty())
+        return {};
+    const QString file = target.section(u'#', 0, 0).section(u'|', 0, 0);
+    return QUrl::fromEncoded("obsidian://open?vault=" + QUrl::toPercentEncoding(QFileInfo(root).fileName()) + "&file=" + QUrl::toPercentEncoding(file));
+}
+
 QString Vault::kindOf(const QString &name)
 {
     static const QStringList images = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("gif"),

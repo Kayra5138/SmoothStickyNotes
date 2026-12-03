@@ -824,8 +824,10 @@ bool sameLook(const QList<Span> &a, const QList<Span> &b)
     trim(y);
     if (x.size() != y.size())
         return false;
+    // <url> and a bare url look the same
+    auto kind = [](Link l) { return l == Link::Auto ? Link::Bare : l; };
     for (int i = 0; i < x.size(); ++i) {
-        if (x[i].c != y[i].c || x[i].link != y[i].link || x[i].href != y[i].href)
+        if (x[i].c != y[i].c || kind(x[i].link) != kind(y[i].link) || x[i].href != y[i].href)
             return false;
         if (!isWs(x[i].c) && (x[i].formats != y[i].formats || x[i].verbatim != y[i].verbatim))
             return false;
@@ -1095,7 +1097,11 @@ QString writeInline(const QList<Span> &spans, const Style &st, bool escapeAll)
             case Link::Auto:
             case Link::Bare:
                 if (text == c.href) {
-                    out += c.link == Link::Auto ? u'<' + c.href + u'>' : c.href;
+                    // bare only where it reads back as a link on its own
+                    const QChar before = u.from > 0 ? cs[u.from - 1].c : QChar(u' ');
+                    const QChar after = u.to < cs.size() ? cs[u.to].c : QChar(u' ');
+                    const bool standsAlone = !(before.isLetterOrNumber() || before == u'/') && (isWs(after) || QStringLiteral(".,:;!?").contains(after));
+                    out += c.link == Link::Bare && standsAlone ? c.href : u'<' + c.href + u'>';
                     break;
                 }
                 Q_FALLTHROUGH();
