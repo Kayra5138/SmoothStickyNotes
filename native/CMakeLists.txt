@@ -7,8 +7,10 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick)
 qt_standard_project_setup(REQUIRES 6.5)
+# test programs land in the top of the build tree (scripts and docs use build/tst_*)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 set(BACKEND_SOURCES
     src/frontmatter.h src/frontmatter.cpp
@@ -36,7 +38,20 @@ qt_add_qml_module(stickynotes_core
 target_include_directories(stickynotes_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 
+if(NOT QML_INSTALL_DIR)
+    set(QML_INSTALL_DIR "lib/qt6/qml")
+endif()
+install(TARGETS stickynotes_core LIBRARY DESTINATION ${QML_INSTALL_DIR}/StickyNotes/Core)
+install(FILES
+    ${CMAKE_BINARY_DIR}/qml/StickyNotes/Core/qmldir
+    ${CMAKE_BINARY_DIR}/qml/StickyNotes/Core/stickynotes_core.qmltypes
+    DESTINATION ${QML_INSTALL_DIR}/StickyNotes/Core)
+
 # --- Tests -------------------------------------------------------------------
+if(NOT BUILD_TESTING)
+    return()
+endif()
+find_package(Qt6 REQUIRED COMPONENTS Test)
 enable_testing()
 qt_add_executable(tst_notefile tests/tst_notefile.cpp ${BACKEND_SOURCES})
 target_include_directories(tst_notefile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
