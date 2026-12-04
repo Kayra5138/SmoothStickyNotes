@@ -3,6 +3,7 @@
 #   - StickyNotes.Core QML plugin → ~/.local/lib/qt6/qml
 #   - the "Smooth Sticky Note" desktop widget → ~/.local/share/plasma/plasmoids
 # Then run scripts/reload-plasma.sh (Plasma caches QML and plugins).
+# (For a system-wide install, a package uses cmake --install instead.)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 QML_DIR="$HOME/.local/lib/qt6/qml"
@@ -11,7 +12,7 @@ ENV_FILE="$HOME/.config/environment.d/50-stickynotes.conf"
 # --- native plugin -----------------------------------------------------------
 GENERATOR="Unix Makefiles"
 command -v ninja >/dev/null 2>&1 && GENERATOR="Ninja"
-[ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT/native" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
+[ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/build"
 for t in tst_mdline tst_notefile tst_noteeditor; do
     QT_QPA_PLATFORM=offscreen "$ROOT/build/$t" -silent
