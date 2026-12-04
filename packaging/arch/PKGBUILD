@@ -12,7 +12,7 @@ makedepends=('cmake')
 optdepends=('pipewire-audio: record and play voice notes'
             'ffmpeg: play voice notes of any format, and seek in them')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('b01fd4fbab4c8b875d3ee14f9d7db1d92a3f03dc569dd674605d6c87cacd5b5c')
 
 build() {
     cmake -B build -S "$_repo-$pkgver" \
