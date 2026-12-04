@@ -279,9 +279,8 @@ Item {
 
         function test_missing_attachment_says_so() {
             show("![[not-here.png]]");
-            tryVerify(() => findAll(card, "picture").length === 1);
-            const pic = find(card, "picture");
-            compare(pic.visible, false);
+            tryVerify(() => find(card, "imageEmbed") !== null);
+            compare(find(card, "imageEmbed").broken, true);
         }
 
         function test_audio_plays() {
@@ -306,20 +305,25 @@ Item {
             show("Shopping");
             mouseClick(find(card, "recordButton"));
             tryVerify(() => rec.recording);
+            // linked in the note from the start, shown as being recorded
+            const embed = "![[" + rec.targetName + "]]";
+            saved("Shopping\n" + embed);
+            tryVerify(() => findAll(card, "player").length === 1);
             tryVerify(() => rec.elapsed >= 250);
             mouseClick(find(card, "stopRecording"));
-            tryVerify(() => /^Shopping\n!\[\[Voice note [^\]]+\.mp3\]\]$/.test(note.body), 3000, note.body);
-            tryCompare(note, "dirty", false);
-            const name = note.body.match(/!\[\[(.+)\]\]/)[1];
-            verify(Vault.resolve(name, NoteStore.folder).indexOf("/_ekler/") > 0);
-            tryVerify(() => find(card, "player") !== null);
+            tryVerify(() => !rec.recording);
+            compare(note.body, "Shopping\n" + embed);
+            // the file lands when the recorder has finished it
+            tryVerify(() => Vault.resolve(rec.targetName, NoteStore.folder).indexOf("/_ekler/") > 0);
+            tryVerify(() => find(card, "player").source !== "", 1500); // found at once, not in a few seconds
 
+            // discarded: its line goes too
             mouseClick(find(card, "recordButton"));
             tryVerify(() => rec.recording);
+            const second = "![[" + rec.targetName + "]]";
+            saved("Shopping\n" + embed + "\n" + second);
             mouseClick(find(card, "discardRecording"));
-            tryVerify(() => !rec.recording);
-            wait(100);
-            compare(note.body.split("![[").length, 2);
+            saved("Shopping\n" + embed);
         }
 
         function test_external_change_shows() {

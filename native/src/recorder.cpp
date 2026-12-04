@@ -5,7 +5,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QStandardPaths>
+
+namespace {
+// Scratch files being recorded right now, in any widget
+QSet<QString> &activeScratch()
+{
+    static QSet<QString> files;
+    return files;
+}
+} // namespace
 
 Recorder::Recorder(QObject *parent)
     : QObject(parent)
@@ -33,9 +43,35 @@ Recorder::~Recorder()
         m_process.terminate();
         if (!m_process.waitForFinished(3000))
             m_process.kill();
+        activeScratch().remove(QFileInfo(m_scratchFile).absoluteFilePath());
         if (!m_cancelled)
-            keep();
+            keep(); // the note already links to it
     }
+}
+
+QString Recorder::scratchFolder() const
+{
+    if (!m_scratchFolder.isEmpty())
+        return m_scratchFolder;
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QLatin1String("/stickynotes");
+}
+
+QStringList Recorder::recoverLeftovers(const QString &notesFolder)
+{
+    QStringList moved;
+    const QString target = Vault::attachmentFolder(notesFolder);
+    const QFileInfoList files = QDir(scratchFolder()).entryInfoList({QStringLiteral("Voice note *.mp3")}, QDir::Files);
+    for (const QFileInfo &fi : files) {
+        if (activeScratch().contains(fi.absoluteFilePath()) || fi.size() == 0)
+            continue;
+        if (!QDir().mkpath(target))
+            break;
+        const QString name = Vault::freeName(target, fi.fileName());
+        const QString to = QDir(target).filePath(name);
+        if (QFile::rename(fi.absoluteFilePath(), to) || (QFile::copy(fi.absoluteFilePath(), to) && QFile::remove(fi.absoluteFilePath())))
+            moved << name;
+    }
+    return moved;
 }
 
 bool Recorder::start(const QString &notesFolder)
@@ -47,15 +83,15 @@ bool Recorder::start(const QString &notesFolder)
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
     m_targetName = QStringLiteral("Voice note %1.mp3").arg(stamp);
 
-    QString scratch = m_scratchFolder;
-    if (scratch.isEmpty())
-        scratch = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QLatin1String("/stickynotes");
+    m_targetName = Vault::freeName(m_targetFolder, m_targetName);
+    const QString scratch = scratchFolder();
     if (!QDir().mkpath(scratch)) {
         setError(tr("Could not create the folder %1.").arg(scratch));
         return false;
     }
     m_scratchFile = QDir(scratch).filePath(m_targetName);
     QFile::remove(m_scratchFile);
+    activeScratch().insert(QFileInfo(m_scratchFile).absoluteFilePath());
 
     m_stopping = false;
     m_cancelled = false;
@@ -65,8 +101,10 @@ bool Recorder::start(const QString &notesFolder)
     m_process.start(m_program, {QStringLiteral("--rate"), QStringLiteral("48000"), QStringLiteral("--channels"), QStringLiteral("1"),
                                 QStringLiteral("--format"), QStringLiteral("mp3"), QStringLiteral("--media-role"), QStringLiteral("Communication"),
                                 m_scratchFile});
-    if (!m_process.waitForStarted(3000))
+    if (!m_process.waitForStarted(3000)) {
+        activeScratch().remove(QFileInfo(m_scratchFile).absoluteFilePath());
         return false;
+    }
     m_clock.start();
     m_tick.start();
     Q_EMIT recordingChanged();
@@ -101,9 +139,11 @@ void Recorder::onExited()
     m_stopping = false;
     Q_EMIT recordingChanged();
 
+    activeScratch().remove(QFileInfo(m_scratchFile).absoluteFilePath());
     if (m_cancelled) {
         QFile::remove(m_scratchFile);
         m_cancelled = false;
+        Q_EMIT discarded();
         return;
     }
     if (!asked) {
@@ -113,6 +153,8 @@ void Recorder::onExited()
     const QString embed = keep();
     if (!embed.isEmpty())
         Q_EMIT finished(embed);
+    else
+        Q_EMIT discarded();
 }
 
 // Moves the scratch recording into the attachment folder
@@ -129,6 +171,7 @@ QString Recorder::keep()
         setError(tr("Could not create the folder %1; the recording stays in %2.").arg(m_targetFolder, m_scratchFile));
         return {};
     }
+    // the name the note already links to, unless something took it meanwhile
     const QString name = Vault::freeName(m_targetFolder, m_targetName);
     const QString target = QDir(m_targetFolder).filePath(name);
     // Same file system: an atomic rename; otherwise a copy

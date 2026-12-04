@@ -105,6 +105,16 @@ Item {
         note.save();
     }
 
+    // The recording goes into the note at once ("![[Voice note ….mp3]]"),
+    // so it stays linked whatever happens to this widget while recording
+    property string recordingEmbed: ""
+    function startRecording() {
+        if (!recorder.start(NoteStore.folder))
+            return;
+        recordingEmbed = "![[" + recorder.targetName + "]]";
+        insertEmbeds([recordingEmbed]);
+    }
+
     function applyFormat(format) {
         noteEditor.toggleFormat(editor.selectionStart, editor.selectionEnd, format);
     }
@@ -209,7 +219,17 @@ Item {
     Recorder {
         id: recorder
         objectName: "recorder"
-        onFinished: embed => card.insertEmbeds([embed])
+        onFinished: embed => {
+            if (embed !== card.recordingEmbed) // its name was taken meanwhile
+                card.insertEmbeds([embed]);
+            card.recordingEmbed = "";
+            noteEditor.refreshAttachments();
+        }
+        onDiscarded: {
+            if (card.recordingEmbed !== "")
+                noteEditor.removeEmbeds(targetName);
+            card.recordingEmbed = "";
+        }
         onErrorChanged: {
             if (error !== "")
                 card.attachError = error;
@@ -417,7 +437,7 @@ Item {
                         shown: card.active
                         enabled: card.note !== null && card.note.status === NoteFile.Ready
                         toolTip: "Record a voice note"
-                        onClicked: recorder.start(NoteStore.folder)
+                        onClicked: card.startRecording()
                     }
 
                     StripButton {
@@ -683,6 +703,8 @@ Item {
                                     target: att.model.target
                                     path: att.model.path
                                     ink: card.ink
+                                    recording: recorder.recording && att.model.target === recorder.targetName
+                                    elapsed: recorder.elapsed
                                 }
                             }
                             Component {
@@ -707,7 +729,12 @@ Item {
                         }
                     }
 
-                    Component.onCompleted: card.loadNote()
+                    Component.onCompleted: {
+                        card.loadNote();
+                        // recordings a shell left behind when it went away
+                        if (recorder.recoverLeftovers(NoteStore.folder).length > 0)
+                            noteEditor.refreshAttachments();
+                    }
 
                     Connections {
                         target: card.note

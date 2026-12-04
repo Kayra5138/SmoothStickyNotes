@@ -54,7 +54,11 @@ void NoteStore::setConfigPath(const QString &path)
 
 QString NoteStore::defaultFolder()
 {
-    return QDir::homePath() + QLatin1String("/Desktop/Emporio/stickynotes");
+    // "Sticky Notes" in the Documents folder (whatever it is called here)
+    QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (docs.isEmpty())
+        docs = QDir::homePath();
+    return QDir(docs).filePath(QStringLiteral("Sticky Notes"));
 }
 
 QString NoteStore::folder() const

@@ -13,14 +13,15 @@ Item {
     property string target
     property string path
     property color ink
+    // being recorded right now (the note links to it from the start)
+    property bool recording: false
+    property int elapsed: 0
 
     readonly property real progress: player.duration > 0 ? Math.min(1, player.position / player.duration) : 0
-
 
     function withAlpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
     }
-
 
     AudioPlayer {
         id: player
@@ -30,7 +31,7 @@ Item {
 
     MissingAttachment {
         id: missing
-        visible: embed.path === ""
+        visible: embed.path === "" && !embed.recording
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         ink: embed.ink
@@ -39,7 +40,7 @@ Item {
 
     Rectangle {
         id: pill
-        visible: embed.path !== ""
+        visible: embed.path !== "" || embed.recording
         width: parent.width
         height: parent.height
         radius: height / 2
@@ -56,7 +57,39 @@ Item {
         QQC2.ToolTip.text: embed.target
         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay * 2
 
+        // while it is being recorded
         RowLayout {
+            visible: embed.recording
+            anchors.fill: parent
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            anchors.rightMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing * 2
+
+            Rectangle {
+                readonly property real d: Math.round(Kirigami.Units.gridUnit * 0.5)
+                Layout.preferredWidth: d
+                Layout.preferredHeight: d
+                radius: d / 2
+                color: "#e5484d"
+                SequentialAnimation on opacity {
+                    running: embed.recording
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: "Recording… " + Time.format(embed.elapsed)
+                font.family: Kirigami.Theme.smallFont.family
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                font.features: { "tnum": 1 }
+                color: embed.ink
+            }
+        }
+
+        RowLayout {
+            visible: !embed.recording
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing
             anchors.rightMargin: Kirigami.Units.largeSpacing
