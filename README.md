@@ -10,11 +10,15 @@ Syncthing and the phone see the same notes).
 
 ## Install
 
-On Arch Linux and its relatives, from the AUR:
+On Arch Linux and its relatives (CachyOS, EndeavourOS, Manjaro…), the ready
+package from the [latest release](https://github.com/Kayra5138/SmoothStickyNotes/releases/latest)
+(pacman brings in what it needs):
 
 ```bash
-yay -S plasma6-applets-smooth-sticky-notes
+sudo pacman -U https://github.com/Kayra5138/SmoothStickyNotes/releases/download/v0.1.0/plasma6-applets-smooth-sticky-notes-0.1.0-1-x86_64.pkg.tar.zst
 ```
+
+An AUR package is on its way (its recipe is in `packaging/arch`).
 
 From source (needs cmake, Qt 6, Kirigami and Plasma 6):
 
