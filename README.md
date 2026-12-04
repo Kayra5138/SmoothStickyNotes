@@ -2,17 +2,40 @@
 
 Sticky notes for the KDE Plasma 6 desktop. Each note is a desktop widget (not a
 window), so it stays put across restarts and stays visible on "Peek at Desktop".
-Each note is a plain Markdown file in a notes folder, so Obsidian, Syncthing and
-the phone see the same notes.
+Each note is a plain Markdown file in a notes folder (by default
+`~/Documents/Sticky Notes`; point it into an Obsidian vault and Obsidian,
+Syncthing and the phone see the same notes).
+
+![Three notes on a desktop: a checklist with a picture, a shopping list, and a note with a link and a voice note, its format bar open](docs/screenshot.png)
 
 ## Install
 
+On Arch Linux and its relatives, from the AUR:
+
 ```bash
-scripts/install.sh
-scripts/reload-plasma.sh
+yay -S plasma6-applets-smooth-sticky-notes
 ```
 
-Then right-click the desktop → **Add Widgets…** → **Smooth Sticky Note**.
+From source (needs cmake, Qt 6, Kirigami and Plasma 6):
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+```
+
+```bash
+cmake --build build
+```
+
+```bash
+sudo cmake --install build
+```
+
+Then restart Plasma (or log out and in) and right-click the desktop →
+**Add Widgets…** → **Smooth Sticky Note**. Voice notes need PipeWire
+(`pw-record`, `pw-play`); ffmpeg lets them play any format and seek.
+
+For development, `scripts/install.sh` builds, runs the tests and installs into
+your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
 
 ## Using it
 
