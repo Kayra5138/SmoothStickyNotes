@@ -113,6 +113,10 @@ public:
     Q_INVOKABLE int insertText(int start, int end, const QString &text);
     // Attachments ("![[name]]") on lines of their own after the cursor's line
     Q_INVOKABLE int insertEmbeds(int pos, const QStringList &embeds);
+    // Removes the lines that hold this attachment
+    Q_INVOKABLE void removeEmbeds(const QString &target);
+    // Looks again for attachments not found so far (one just arrived)
+    Q_INVOKABLE void refreshAttachments();
     // Before typing into an attachment's line: a new line below it
     Q_INVOKABLE int lineAfterEmbed(int pos);
     // Url or note name; empty removes the link

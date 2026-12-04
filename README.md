@@ -85,7 +85,7 @@ Then right-click the desktop → **Add Widgets…** → **Smooth Sticky Note**.
     itself (no seeking, fewer formats).
   - `NoteStore` holds the notes folder shared by all notes
     (`~/.config/stickynotesrc`, key `Folder`, default
-    `~/Desktop/Emporio/stickynotes`) and creates new note files.
+    `~/Documents/Sticky Notes`) and creates new note files.
 
 ## Note files
 

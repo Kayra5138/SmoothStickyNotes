@@ -694,6 +694,31 @@ int NoteEditor::insertEmbeds(int pos, const QStringList &embeds)
     return c.position();
 }
 
+void NoteEditor::removeEmbeds(const QString &target)
+{
+    if (!m_doc)
+        return;
+    for (QTextBlock b = m_doc->lastBlock(); b.isValid();) {
+        const QTextBlock prev = b.previous();
+        if (isEmbedBlock(b) && b.begin().fragment().charFormat().stringProperty(PEmbedTarget) == target)
+            removeEmbedLine(b, false);
+        b = prev;
+    }
+}
+
+void NoteEditor::refreshAttachments()
+{
+    for (auto it = m_paths.begin(); it != m_paths.end();) {
+        if (it.value().isEmpty())
+            it = m_paths.erase(it);
+        else
+            ++it;
+    }
+    if (m_doc)
+        m_doc->markContentsDirty(0, m_doc->characterCount());
+    scheduleDecorations();
+}
+
 int NoteEditor::lineAfterEmbed(int pos)
 {
     if (!m_doc)

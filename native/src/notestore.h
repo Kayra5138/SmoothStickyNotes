@@ -5,7 +5,8 @@
 #include <QtQml/qqmlregistration.h>
 
 // Settings shared by every note widget: the notes folder (in
-// ~/.config/stickynotesrc), and making new note files in it.
+// ~/.config/stickynotesrc; "Sticky Notes" in Documents by default), and
+// making new note files in it.
 class NoteStore : public QObject
 {
     Q_OBJECT

@@ -557,6 +557,54 @@ private Q_SLOTS:
         QVERIFY(!rec.recording());
     }
 
+    // The note links to the recording from the start: whatever happens, the
+    // file ends up under that name
+    void recorderSurvivesTheShell()
+    {
+        const QString root = file(QStringLiteral("vault"));
+        const QString notes = root + QLatin1String("/stickynotes");
+        QVERIFY(QDir().mkpath(notes));
+        QVERIFY(QDir().mkpath(root + QLatin1String("/.obsidian")));
+        writeInPlace(root + QLatin1String("/.obsidian/app.json"), R"({"attachmentFolderPath": "_ekler"})");
+        writeExecutable(file(QStringLiteral("fake-record")),
+                        "#!/bin/sh\nfor a; do last=$a; done\ntrap 'printf end >> \"$last\"; exit 0' TERM\nprintf start > \"$last\"\nwhile :; do sleep 0.02; done\n");
+        const QString scratch = file(QStringLiteral("scratch"));
+
+        // going away mid-recording (the shell quits)
+        auto *rec = new Recorder;
+        rec->setProperty("program", file(QStringLiteral("fake-record")));
+        rec->setProperty("scratchFolder", scratch);
+        QVERIFY(rec->start(notes));
+        const QString name = rec->targetName();
+        QVERIFY(name.startsWith(QLatin1String("Voice note ")));
+        QTest::qWait(200);
+        delete rec;
+        QCOMPARE(readAll(root + QLatin1String("/_ekler/") + name), QByteArray("startend"));
+
+        // cancelled: said so
+        Recorder r2;
+        r2.setProperty("program", file(QStringLiteral("fake-record")));
+        r2.setProperty("scratchFolder", scratch);
+        QSignalSpy discarded(&r2, &Recorder::discarded);
+        QVERIFY(r2.start(notes));
+        r2.cancel();
+        QTRY_COMPARE(discarded.count(), 1);
+
+        // a shell that died left one behind; another is being recorded now
+        writeInPlace(scratch + QLatin1String("/Voice note 2026-01-01 10.00.00.mp3"), "left");
+        Recorder r3;
+        r3.setProperty("program", file(QStringLiteral("fake-record")));
+        r3.setProperty("scratchFolder", scratch);
+        QVERIFY(r3.start(notes));
+        QTest::qWait(100);
+        const QStringList moved = r3.recoverLeftovers(notes);
+        QCOMPARE(moved, QStringList{QStringLiteral("Voice note 2026-01-01 10.00.00.mp3")});
+        QCOMPARE(readAll(root + QLatin1String("/_ekler/Voice note 2026-01-01 10.00.00.mp3")), QByteArray("left"));
+        QVERIFY(QFile::exists(scratch + QLatin1String("/") + r3.targetName())); // the live one stays
+        r3.cancel();
+        QTRY_VERIFY(!r3.recording());
+    }
+
     void playerPlays()
     {
         if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty())
