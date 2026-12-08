@@ -22,6 +22,7 @@ set(BACKEND_SOURCES
     src/audioplayer.h src/audioplayer.cpp
     src/mdline.h src/mdline.cpp
     src/noteeditor.h src/noteeditor.cpp
+    src/placement.h
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------

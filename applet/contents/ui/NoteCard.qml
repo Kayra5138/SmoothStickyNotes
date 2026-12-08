@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.kde.kirigami as Kirigami
 import StickyNotes.Core
 import "Time.js" as Time
@@ -113,6 +114,82 @@ Item {
             return;
         recordingEmbed = "![[" + recorder.targetName + "]]";
         insertEmbeds([recordingEmbed]);
+    }
+
+    // --- moving and resizing on the desktop -------------------------------------
+    // The desktop keeps each widget in a box (its ItemContainer); the note moves
+    // and sizes that box itself, by its strip and its corner, then hands the
+    // place back to the desktop's layout, which saves it.
+    property bool onDesktop: false
+    property var box: null
+    property point pressAt
+    property point grab
+    property size startSize
+    property bool moving: false
+    property bool resizing: false
+    property bool didMove: false
+
+    function desktopBox() {
+        for (let p = card.parent; p; p = p.parent) {
+            if (p.layout !== undefined && p.layout && p.layout.positionItem !== undefined && p.layout.releaseSpace !== undefined)
+                return p;
+        }
+        return null;
+    }
+    onParentChanged: Qt.callLater(() => card.onDesktop = card.desktopBox() !== null)
+
+    function moveStart(item, mouse) {
+        didMove = false;
+        box = desktopBox();
+        if (!box)
+            return;
+        const at = item.mapToItem(box.parent, mouse.x, mouse.y);
+        pressAt = at;
+        grab = Qt.point(at.x - box.x, at.y - box.y);
+    }
+    function moveTo(item, mouse) {
+        if (!box || resizing)
+            return;
+        const at = item.mapToItem(box.parent, mouse.x, mouse.y);
+        if (!moving) {
+            // a click is a click until the mouse really goes somewhere
+            if (Math.hypot(at.x - pressAt.x, at.y - pressAt.y) < Qt.styleHints.startDragDistance)
+                return;
+            moving = didMove = true;
+            box.layout.releaseSpace(box);
+        }
+        const x = Math.max(0, Math.min(box.parent.width - box.width, at.x - grab.x));
+        const y = Math.max(0, Math.min(box.parent.height - box.height, at.y - grab.y));
+        Placement.move(box, x, y);
+    }
+    function settle() {
+        if (box && (moving || resizing)) {
+            box.layout.positionItem(box);
+            box.layout.save();
+        }
+        moving = resizing = false;
+        box = null;
+    }
+
+    function resizeStart(item, mouse) {
+        box = desktopBox();
+        if (!box)
+            return;
+        pressAt = item.mapToItem(box.parent, mouse.x, mouse.y);
+        startSize = Qt.size(box.width, box.height);
+        resizing = true;
+        box.layout.releaseSpace(box);
+    }
+    function resizeTo(item, mouse) {
+        if (!box || !resizing)
+            return;
+        const at = item.mapToItem(box.parent, mouse.x, mouse.y);
+        // never smaller than the note can be, never past the desktop's edge
+        const minW = Math.max(box.Layout.minimumWidth || 0, Kirigami.Units.gridUnit * 7);
+        const minH = Math.max(box.Layout.minimumHeight || 0, Kirigami.Units.gridUnit * 5);
+        const w = Math.max(minW, Math.min(box.parent.width - box.x, startSize.width + at.x - pressAt.x));
+        const h = Math.max(minH, Math.min(box.parent.height - box.y, startSize.height + at.y - pressAt.y));
+        Placement.resize(box, Math.round(w), Math.round(h));
     }
 
     function applyFormat(format) {
@@ -285,6 +362,18 @@ Item {
                 topRightRadius: card.radius - 1
                 color: card.glass ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.045)
 
+                // the strip is the note's handle: drag it to move the note
+                MouseArea {
+                    objectName: "stripHandle"
+                    anchors.fill: parent
+                    enabled: card.onDesktop
+                    cursorShape: card.moving ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    onPressed: mouse => card.moveStart(this, mouse)
+                    onPositionChanged: mouse => card.moveTo(this, mouse)
+                    onReleased: card.settle()
+                    onCanceled: card.settle()
+                }
+
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: card.textMargin
@@ -374,12 +463,24 @@ Item {
                                 NumberAnimation { duration: Kirigami.Units.shortDuration }
                             }
 
+                            // a click renames, a drag moves the note like the rest of the strip
                             MouseArea {
                                 id: titleArea
+                                objectName: "titleArea"
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.IBeamCursor
-                                onClicked: card.startRename()
+                                cursorShape: card.moving ? Qt.ClosedHandCursor : Qt.IBeamCursor
+                                onPressed: mouse => card.moveStart(this, mouse)
+                                onPositionChanged: mouse => {
+                                    if (pressed)
+                                        card.moveTo(this, mouse);
+                                }
+                                onReleased: card.settle()
+                                onCanceled: card.settle()
+                                onClicked: {
+                                    if (!card.didMove)
+                                        card.startRename();
+                                }
                             }
                             QQC2.ToolTip.visible: titleArea.containsMouse
                             QQC2.ToolTip.text: "Rename (links to the old name are not updated)"
@@ -388,6 +489,7 @@ Item {
 
                         QQC2.TextField {
                             id: titleField
+                            objectName: "titleField"
                             visible: false
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
@@ -751,6 +853,7 @@ Item {
                 objectName: "formatBar"
                 Layout.fillWidth: true
                 Layout.preferredHeight: card.writing ? implicitHeight : 0
+                Layout.rightMargin: card.onDesktop ? grip.width : 0
                 visible: Layout.preferredHeight > 0
                 looks: card.looks
                 ink: card.ink
@@ -875,6 +978,51 @@ Item {
                 editor.cursorPosition = to;
             }
             Keys.onEscapePressed: linkEditor.close()
+        }
+    }
+
+    // The corner: drag it to resize the note
+    Item {
+        id: grip
+        objectName: "resizeGrip"
+        visible: card.onDesktop && (card.active || card.resizing)
+        anchors.right: sheet.right
+        anchors.bottom: sheet.bottom
+        width: Math.round(Kirigami.Units.gridUnit * 0.9)
+        height: width
+        z: 3
+        opacity: gripArea.containsMouse || card.resizing ? 0.9 : 0.45
+
+        Behavior on opacity {
+            NumberAnimation { duration: Kirigami.Units.shortDuration }
+        }
+
+        // two short diagonal strokes, like a sheet's corner
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: card.ink
+                strokeWidth: 1.2
+                fillColor: "transparent"
+                capStyle: ShapePath.RoundCap
+                startX: grip.width * 0.85
+                startY: grip.height * 0.35
+                PathLine { x: grip.width * 0.35; y: grip.height * 0.85 }
+                PathMove { x: grip.width * 0.85; y: grip.height * 0.6 }
+                PathLine { x: grip.width * 0.6; y: grip.height * 0.85 }
+            }
+        }
+        MouseArea {
+            id: gripArea
+            anchors.fill: parent
+            anchors.margins: -Kirigami.Units.smallSpacing // easier to catch
+            hoverEnabled: true
+            cursorShape: Qt.SizeFDiagCursor
+            onPressed: mouse => card.resizeStart(this, mouse)
+            onPositionChanged: mouse => card.resizeTo(this, mouse)
+            onReleased: card.settle()
+            onCanceled: card.settle()
         }
     }
 
