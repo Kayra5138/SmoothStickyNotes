@@ -72,8 +72,13 @@ Item {
         function find(item, name) {
             return findAll(item, name)[0] ?? null;
         }
-        readonly property var editor: find(card, "editor")
-        readonly property var noteEditor: find(card, "noteEditor")
+        // found once, not kept up as bindings (the card's children aren't bindable)
+        property var editor: null
+        property var noteEditor: null
+        function initTestCase() {
+            editor = find(card, "editor");
+            noteEditor = find(card, "noteEditor");
+        }
         readonly property string vault: NoteStore.folder.replace(/\/stickynotes$/, "")
         readonly property string bin: vault.replace(/\/vault$/, "/bin")
         readonly property string groceries: "# Groceries\n- [ ] milk\n- [x] bread\n\nCall **mom**"
