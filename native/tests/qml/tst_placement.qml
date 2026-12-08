@@ -150,9 +150,37 @@ Item {
             compare(box.x, 100); // resizing leaves the place alone
         }
 
+        function test_every_side_resizes() {
+            // the left edge: the right edge stays where it was
+            const left = find(card, "edge1");
+            drag(left, left.width / 2, left.height / 2, -40, 0);
+            compare(box.x, 60);
+            compare(box.width, 360);
+            compare(box.y, 80);
+            compare(box.height, 300);
+            // the top-left corner, pulled in too far: stops at the smallest note
+            const topLeft = find(card, "edge5");
+            drag(topLeft, 2, 2, 1000, 1000);
+            compare(box.x + box.width, 420);
+            compare(box.y + box.height, 380);
+            verify(box.width < 200 && box.height < 150);
+            // the bottom edge, and the top one
+            const bottom = find(card, "edge8");
+            const h = box.height;
+            drag(bottom, bottom.width / 2, bottom.height / 2, 0, 50);
+            compare(box.height, h + 50);
+            const top = find(card, "edge4");
+            const y = box.y;
+            drag(top, top.width / 2, top.height / 2, 0, -30);
+            compare(box.y, y - 30);
+            compare(box.height, h + 80);
+            compare(box.layout.saved, 4);
+        }
+
         function test_loose_note_has_no_handles() {
             verify(!loose.onDesktop);
             compare(find(loose, "resizeGrip").visible, false);
+            compare(find(loose, "edge1"), null);
         }
     }
 }

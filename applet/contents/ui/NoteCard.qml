@@ -140,6 +140,7 @@ Item {
 
     function moveStart(item, mouse) {
         didMove = false;
+        moving = resizing = false;
         box = desktopBox();
         if (!box)
             return;
@@ -171,12 +172,21 @@ Item {
         box = null;
     }
 
-    function resizeStart(item, mouse) {
+    // Which sides a pull moves
+    readonly property int edgeLeft: 1
+    readonly property int edgeRight: 2
+    readonly property int edgeTop: 4
+    readonly property int edgeBottom: 8
+    property int edges: 0
+    property rect startRect
+
+    function resizeStart(item, mouse, edges) {
         box = desktopBox();
         if (!box)
             return;
         pressAt = item.mapToItem(box.parent, mouse.x, mouse.y);
-        startSize = Qt.size(box.width, box.height);
+        startRect = Qt.rect(box.x, box.y, box.width, box.height);
+        card.edges = edges;
         resizing = true;
         box.layout.releaseSpace(box);
     }
@@ -184,12 +194,25 @@ Item {
         if (!box || !resizing)
             return;
         const at = item.mapToItem(box.parent, mouse.x, mouse.y);
+        const dx = at.x - pressAt.x, dy = at.y - pressAt.y;
+        const s = startRect;
         // never smaller than the note can be, never past the desktop's edge
         const minW = Math.max(box.Layout.minimumWidth || 0, Kirigami.Units.gridUnit * 7);
         const minH = Math.max(box.Layout.minimumHeight || 0, Kirigami.Units.gridUnit * 5);
-        const w = Math.max(minW, Math.min(box.parent.width - box.x, startSize.width + at.x - pressAt.x));
-        const h = Math.max(minH, Math.min(box.parent.height - box.y, startSize.height + at.y - pressAt.y));
-        Placement.resize(box, Math.round(w), Math.round(h));
+        let x = s.x, y = s.y, w = s.width, h = s.height;
+        if (edges & edgeRight)
+            w = Math.max(minW, Math.min(box.parent.width - s.x, s.width + dx));
+        if (edges & edgeBottom)
+            h = Math.max(minH, Math.min(box.parent.height - s.y, s.height + dy));
+        if (edges & edgeLeft) {
+            x = Math.max(0, Math.min(s.x + s.width - minW, s.x + dx));
+            w = s.width + s.x - x;
+        }
+        if (edges & edgeTop) {
+            y = Math.max(0, Math.min(s.y + s.height - minH, s.y + dy));
+            h = s.height + s.y - y;
+        }
+        Placement.setGeometry(box, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
     }
 
     function applyFormat(format) {
@@ -1019,12 +1042,49 @@ Item {
             anchors.margins: -Kirigami.Units.smallSpacing // easier to catch
             hoverEnabled: true
             cursorShape: Qt.SizeFDiagCursor
-            onPressed: mouse => card.resizeStart(this, mouse)
+            onPressed: mouse => card.resizeStart(this, mouse, card.edgeRight | card.edgeBottom)
             onPositionChanged: mouse => card.resizeTo(this, mouse)
             onReleased: card.settle()
             onCanceled: card.settle()
         }
     }
+
+    // Every side and corner resizes too: thin bands around the paper, felt by
+    // the mouse's shape rather than seen
+    Repeater {
+        // the sides a band pulls; where it sits follows from them (kept out of
+        // the model, so a band isn't rebuilt under the mouse while it resizes)
+        model: card.onDesktop ? [card.edgeLeft, card.edgeRight, card.edgeTop, card.edgeBottom,
+                                 card.edgeLeft | card.edgeTop, card.edgeRight | card.edgeTop, card.edgeLeft | card.edgeBottom] : []
+        delegate: MouseArea {
+            required property int modelData
+            readonly property bool pullsLeft: modelData & card.edgeLeft
+            readonly property bool pullsRight: modelData & card.edgeRight
+            readonly property bool pullsTop: modelData & card.edgeTop
+            readonly property bool pullsBottom: modelData & card.edgeBottom
+            readonly property bool corner: (pullsLeft || pullsRight) && (pullsTop || pullsBottom)
+            objectName: "edge" + modelData
+            x: pullsRight ? card.width - width : pullsLeft ? 0 : card.cornerSize
+            y: pullsBottom ? card.height - height : pullsTop ? 0 : card.cornerSize
+            width: corner ? card.cornerSize : (pullsLeft || pullsRight) ? card.edgeSize : card.width - 2 * card.cornerSize
+            height: corner ? card.cornerSize : (pullsTop || pullsBottom) ? card.edgeSize : card.height - 2 * card.cornerSize
+            z: 3
+            hoverEnabled: true
+            cursorShape: !corner ? (pullsLeft || pullsRight ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+                                 : ((pullsLeft && pullsTop) || (pullsRight && pullsBottom) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
+            onPressed: mouse => card.resizeStart(this, mouse, modelData)
+            onPositionChanged: mouse => card.resizeTo(this, mouse)
+            onReleased: card.settle()
+            onCanceled: card.settle()
+            Component.onDestruction: {
+                if (pressed)
+                    card.settle();
+            }
+        }
+    }
+    // the outer band: the card's margin around the paper and a little of it
+    readonly property real edgeSize: Kirigami.Units.smallSpacing + 3
+    readonly property real cornerSize: Math.round(Kirigami.Units.gridUnit * 0.8)
 
     // Where dropped files will land
     Rectangle {

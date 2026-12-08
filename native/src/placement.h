@@ -26,4 +26,12 @@ public:
         if (box)
             box->setSize(QSizeF(width, height));
     }
+    // Both at once, for a pull on the left or top edge (the far side stays put)
+    Q_INVOKABLE static void setGeometry(QQuickItem *box, qreal x, qreal y, qreal width, qreal height)
+    {
+        if (!box)
+            return;
+        box->setPosition(QPointF(x, y));
+        box->setSize(QSizeF(width, height));
+    }
 };
