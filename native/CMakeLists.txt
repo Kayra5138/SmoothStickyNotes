@@ -8,6 +8,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick)
+# notes kept on top live in the shell's top layer
+find_package(LayerShellQt REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 # test programs land in the top of the build tree (scripts and docs use build/tst_*)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -22,7 +24,7 @@ set(BACKEND_SOURCES
     src/audioplayer.h src/audioplayer.cpp
     src/mdline.h src/mdline.cpp
     src/noteeditor.h src/noteeditor.cpp
-    src/placement.h
+    src/placement.h src/placement.cpp
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------
@@ -37,7 +39,7 @@ qt_add_qml_module(stickynotes_core
     SOURCES ${BACKEND_SOURCES}
 )
 target_include_directories(stickynotes_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+target_link_libraries(stickynotes_core PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick LayerShellQt::Interface)
 
 if(NOT QML_INSTALL_DIR)
     set(QML_INSTALL_DIR "lib/qt6/qml")
@@ -56,7 +58,7 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 enable_testing()
 qt_add_executable(tst_notefile tests/tst_notefile.cpp ${BACKEND_SOURCES})
 target_include_directories(tst_notefile PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(tst_notefile PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+target_link_libraries(tst_notefile PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test LayerShellQt::Interface)
 add_test(NAME tst_notefile COMMAND tst_notefile)
 
 qt_add_executable(tst_mdline tests/tst_mdline.cpp src/mdline.h src/mdline.cpp)
@@ -66,5 +68,5 @@ add_test(NAME tst_mdline COMMAND tst_mdline)
 
 qt_add_executable(tst_noteeditor tests/tst_noteeditor.cpp ${BACKEND_SOURCES})
 target_include_directories(tst_noteeditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(tst_noteeditor PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+target_link_libraries(tst_noteeditor PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test LayerShellQt::Interface)
 add_test(NAME tst_noteeditor COMMAND tst_noteeditor)

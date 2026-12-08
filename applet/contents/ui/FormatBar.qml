@@ -16,6 +16,7 @@ Flickable {
 
     // the heading menu is open (the text has given it the focus)
     readonly property bool menuOpen: headingMenu.opened
+    readonly property alias headingMenu: headingMenu
 
     signal format(int format)
     signal blockType(string type)

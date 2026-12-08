@@ -12,6 +12,7 @@ QQC2.AbstractButton {
     property color ink
     property bool shown
     property string toolTip
+    property bool on: false // lit (e.g. the pin while the note is kept on top)
 
     Layout.preferredWidth: Kirigami.Units.gridUnit
     Layout.preferredHeight: Kirigami.Units.gridUnit
@@ -26,11 +27,16 @@ QQC2.AbstractButton {
     QQC2.ToolTip.text: toolTip
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
 
+    background: Rectangle {
+        radius: Kirigami.Units.cornerRadius
+        color: Qt.rgba(button.ink.r, button.ink.g, button.ink.b, button.on ? 0.16 : 0)
+    }
+
     contentItem: Kirigami.Icon {
         source: button.iconName
         isMask: true
         color: button.ink
-        opacity: button.hovered ? 0.95 : 0.6
+        opacity: button.hovered || button.on ? 0.95 : 0.6
         implicitWidth: Kirigami.Units.iconSizes.small
         implicitHeight: Kirigami.Units.iconSizes.small
     }

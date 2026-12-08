@@ -175,6 +175,8 @@ private:
     QColor m_accent = Qt::blue;
 
     QString m_body;
+    QString m_pendingLoad;     // load() came before the text document did
+    bool m_hasPendingLoad = false;
     bool m_crlf = false;
     QHash<QString, QString> m_rawByCanonical; // an untouched line: its text as read
 
