@@ -23,6 +23,16 @@ Item {
     signal newNote()
     signal rename(string title)
     signal dismissRenameError()
+    // the pin: keep the note in front of the windows, or back on the desktop
+    signal togglePin()
+    // a move or resize of a note kept in front has ended
+    signal placed()
+
+    // This card is the note kept in front: it moves within its window (one
+    // over the whole screen) instead of moving a desktop box
+    property bool floating: false
+    // where it can be moved and resized from: on the desktop, or kept in front
+    readonly property bool canPlace: floating || onDesktop
 
     // Paper colors by name; "glass" (the default) follows the Plasma theme.
     // A note may also say "color: '#rrggbb'".
@@ -76,6 +86,11 @@ Item {
         if (/^#[0-9a-fA-F]{6}$/.test(name))
             return name;
         return Qt.rgba(themeBackground.r, themeBackground.g, themeBackground.b, 1);
+    }
+
+    onVisibleChanged: {
+        if (visible)
+            loadNote();
     }
 
     // The note into the editor: when it opens, and when its file changed
@@ -138,10 +153,15 @@ Item {
     }
     onParentChanged: Qt.callLater(() => card.onDesktop = card.desktopBox() !== null)
 
+    // What moves: the desktop's box, or (kept in front) the card itself
+    function placeTarget() {
+        return floating ? card : desktopBox();
+    }
+
     function moveStart(item, mouse) {
         didMove = false;
         moving = resizing = false;
-        box = desktopBox();
+        box = placeTarget();
         if (!box)
             return;
         const at = item.mapToItem(box.parent, mouse.x, mouse.y);
@@ -157,19 +177,51 @@ Item {
             if (Math.hypot(at.x - pressAt.x, at.y - pressAt.y) < Qt.styleHints.startDragDistance)
                 return;
             moving = didMove = true;
-            box.layout.releaseSpace(box);
+            if (!floating)
+                box.layout.releaseSpace(box);
         }
         const x = Math.max(0, Math.min(box.parent.width - box.width, at.x - grab.x));
         const y = Math.max(0, Math.min(box.parent.height - box.height, at.y - grab.y));
         Placement.move(box, x, y);
     }
     function settle() {
-        if (box && (moving || resizing)) {
+        const done = box && (moving || resizing);
+        if (done && !floating) {
             box.layout.positionItem(box);
             box.layout.save();
         }
         moving = resizing = false;
         box = null;
+        if (done && floating)
+            placed();
+    }
+
+    // Back on the desktop where the note kept in front was: x, y in screen
+    // (scene) coordinates, the card's own size
+    function placeAt(x, y, w, h) {
+        const b = desktopBox();
+        if (!b)
+            return;
+        const cardAt = card.mapToItem(null, 0, 0);
+        const boxAt = b.mapToItem(null, 0, 0);
+        const to = b.parent.mapFromItem(null, x - (cardAt.x - boxAt.x), y - (cardAt.y - boxAt.y));
+        b.layout.releaseSpace(b);
+        Placement.setGeometry(b, Math.round(to.x), Math.round(to.y), Math.round(w + b.width - card.width), Math.round(h + b.height - card.height));
+        b.layout.positionItem(b);
+        b.layout.save();
+    }
+
+    // Where a note kept in front takes the mouse: itself, and its popups while
+    // they are open (in its window's coordinates)
+    readonly property var inputRects: {
+        const rects = [Qt.rect(card.x, card.y, card.width, card.height)];
+        for (const p of [colorPopup, picker, linkCard, linkEditor, formatBar.headingMenu]) {
+            if (p.visible && p.parent) {
+                const at = p.parent.mapToItem(null, p.x, p.y);
+                rects.push(Qt.rect(at.x, at.y, p.width, p.height));
+            }
+        }
+        return rects;
     }
 
     // Which sides a pull moves
@@ -181,14 +233,15 @@ Item {
     property rect startRect
 
     function resizeStart(item, mouse, edges) {
-        box = desktopBox();
+        box = placeTarget();
         if (!box)
             return;
         pressAt = item.mapToItem(box.parent, mouse.x, mouse.y);
         startRect = Qt.rect(box.x, box.y, box.width, box.height);
         card.edges = edges;
         resizing = true;
-        box.layout.releaseSpace(box);
+        if (!floating)
+            box.layout.releaseSpace(box);
     }
     function resizeTo(item, mouse) {
         if (!box || !resizing)
@@ -197,8 +250,8 @@ Item {
         const dx = at.x - pressAt.x, dy = at.y - pressAt.y;
         const s = startRect;
         // never smaller than the note can be, never past the desktop's edge
-        const minW = Math.max(box.Layout.minimumWidth || 0, Kirigami.Units.gridUnit * 7);
-        const minH = Math.max(box.Layout.minimumHeight || 0, Kirigami.Units.gridUnit * 5);
+        const minW = Math.max(floating ? 0 : box.Layout.minimumWidth || 0, Kirigami.Units.gridUnit * 7);
+        const minH = Math.max(floating ? 0 : box.Layout.minimumHeight || 0, Kirigami.Units.gridUnit * 5);
         let x = s.x, y = s.y, w = s.width, h = s.height;
         if (edges & edgeRight)
             w = Math.max(minW, Math.min(box.parent.width - s.x, s.width + dx));
@@ -389,7 +442,7 @@ Item {
                 MouseArea {
                     objectName: "stripHandle"
                     anchors.fill: parent
-                    enabled: card.onDesktop
+                    enabled: card.canPlace
                     cursorShape: card.moving ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                     onPressed: mouse => card.moveStart(this, mouse)
                     onPositionChanged: mouse => card.moveTo(this, mouse)
@@ -552,6 +605,17 @@ Item {
                                     finish();
                             }
                         }
+                    }
+
+                    StripButton {
+                        objectName: "pinButton"
+                        visible: !recorder.recording && card.canPlace
+                        iconName: "pin"
+                        ink: card.ink
+                        on: card.floating
+                        shown: card.active || card.floating
+                        toolTip: card.floating ? "Back to the desktop" : "Keep in front of windows"
+                        onClicked: card.togglePin()
                     }
 
                     StripButton {
@@ -876,7 +940,7 @@ Item {
                 objectName: "formatBar"
                 Layout.fillWidth: true
                 Layout.preferredHeight: card.writing ? implicitHeight : 0
-                Layout.rightMargin: card.onDesktop ? grip.width : 0
+                Layout.rightMargin: card.canPlace ? grip.width : 0
                 visible: Layout.preferredHeight > 0
                 looks: card.looks
                 ink: card.ink
@@ -1008,7 +1072,7 @@ Item {
     Item {
         id: grip
         objectName: "resizeGrip"
-        visible: card.onDesktop && (card.active || card.resizing)
+        visible: card.canPlace && (card.active || card.resizing)
         anchors.right: sheet.right
         anchors.bottom: sheet.bottom
         width: Math.round(Kirigami.Units.gridUnit * 0.9)
@@ -1054,7 +1118,7 @@ Item {
     Repeater {
         // the sides a band pulls; where it sits follows from them (kept out of
         // the model, so a band isn't rebuilt under the mouse while it resizes)
-        model: card.onDesktop ? [card.edgeLeft, card.edgeRight, card.edgeTop, card.edgeBottom,
+        model: card.canPlace ? [card.edgeLeft, card.edgeRight, card.edgeTop, card.edgeBottom,
                                  card.edgeLeft | card.edgeTop, card.edgeRight | card.edgeTop, card.edgeLeft | card.edgeBottom] : []
         delegate: MouseArea {
             required property int modelData

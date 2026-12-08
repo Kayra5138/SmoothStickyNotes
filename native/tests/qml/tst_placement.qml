@@ -39,6 +39,31 @@ Item {
         }
     }
 
+    // the note kept in front: it moves within its (screen-sized) window
+    Item {
+        id: front
+        x: 0
+        y: 0
+        width: desktop.width
+        height: desktop.height
+        visible: false
+        z: -1
+
+        UI.NoteCard {
+            id: frontCard
+            floating: true
+            x: 500
+            y: 300
+            width: 260
+            height: 220
+            note: note
+            property int placedCount: 0
+            property int pinToggles: 0
+            onPlaced: placedCount++
+            onTogglePin: pinToggles++
+        }
+    }
+
     // a note somewhere else: no box, so no handles
     UI.NoteCard {
         id: loose
@@ -177,8 +202,52 @@ Item {
             compare(box.layout.saved, 4);
         }
 
+        function test_kept_in_front_moves_in_its_window() {
+            front.visible = true;
+            front.z = 5;
+            mouseMove(desktop, frontCard.x + 40, frontCard.y + 40);
+            waitForRendering(frontCard);
+            verify(frontCard.canPlace);
+            const title = find(frontCard, "titleArea");
+            drag(title, 5, 5, -100, 50);
+            compare(frontCard.x, 400);
+            compare(frontCard.y, 350);
+            compare(frontCard.placedCount, 1);
+            // it takes the mouse where it is
+            const r = frontCard.inputRects[0];
+            compare(r.x, 400);
+            compare(r.width, 260);
+            // and resizes from a side
+            drag(find(frontCard, "edge2"), 2, 20, 40, 0);
+            compare(frontCard.width, 300);
+            compare(frontCard.placedCount, 2);
+            // the pin says so
+            mouseClick(find(frontCard, "pinButton"));
+            compare(frontCard.pinToggles, 1);
+            // an open popup takes the mouse too
+            mouseClick(find(frontCard, "notesButton"));
+            tryVerify(() => frontCard.inputRects.length === 2);
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => frontCard.inputRects.length === 1);
+            front.visible = false;
+            front.z = -1;
+        }
+
+        function test_back_on_the_desktop_where_it_was() {
+            // the desktop card goes where the note kept in front is now
+            card.placeAt(300, 200, 250, 210);
+            const at = card.mapToItem(null, 0, 0);
+            compare(Math.round(at.x), 300);
+            compare(Math.round(at.y), 200);
+            compare(card.width, 250);
+            compare(card.height, 210);
+            compare(box.layout.saved, 1);
+        }
+
         function test_loose_note_has_no_handles() {
             verify(!loose.onDesktop);
+            verify(!loose.canPlace);
+            compare(find(loose, "pinButton").visible, false);
             compare(find(loose, "resizeGrip").visible, false);
             compare(find(loose, "edge1"), null);
         }

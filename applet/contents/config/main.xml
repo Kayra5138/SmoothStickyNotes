@@ -10,5 +10,24 @@
     <entry name="noteFile" type="String">
       <default></default>
     </entry>
+    <!-- Kept in front of the windows: where, on which screen -->
+    <entry name="pinned" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="pinnedScreen" type="String">
+      <default></default>
+    </entry>
+    <entry name="pinnedX" type="Int">
+      <default>0</default>
+    </entry>
+    <entry name="pinnedY" type="Int">
+      <default>0</default>
+    </entry>
+    <entry name="pinnedWidth" type="Int">
+      <default>0</default>
+    </entry>
+    <entry name="pinnedHeight" type="Int">
+      <default>0</default>
+    </entry>
   </group>
 </kcfg>

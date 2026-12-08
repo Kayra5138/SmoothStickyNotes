@@ -75,6 +75,18 @@ private Q_SLOTS:
         QCOMPARE(edited.count(), 0); // loading is not an edit
     }
 
+    // A card made after its note was read: the text comes before the document
+    void loadBeforeTheDocument()
+    {
+        NoteEditor late;
+        late.load(QStringLiteral("- [ ] early"));
+        QCOMPARE(late.markdown(), QStringLiteral("- [ ] early"));
+        QTextDocument d;
+        late.setTextDocument(&d);
+        QCOMPARE(d.toPlainText(), QStringLiteral("early"));
+        QCOMPARE(late.rewrite(), QStringLiteral("- [ ] early"));
+    }
+
     void typingKeepsMarkersLiteral()
     {
         load(QStringLiteral("**bold** text\nsecond"));

@@ -65,6 +65,11 @@ your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
   an item takes away its bullet or box first.
 - Checkboxes tick with a click. On a link, a small card offers Open, Edit and
   Remove; a note link opens the note in Obsidian.
+- Move a note by dragging its top strip; resize it from any side or corner.
+- The pin keeps a note in front of your windows (in the shell's top layer:
+  full-screen windows still cover it). It stays where it is, can be moved and
+  resized there too, stays pinned across restarts, and goes back onto the
+  desktop where it last was when you unpin it.
 - Hover the note for its top strip: the note's name (click to rename it), voice
   recording, the note list (search, open another note here, or start a new
   one) and the color.

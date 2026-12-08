@@ -353,6 +353,15 @@ Item {
             compare(editor.text, "keep me");
         }
 
+        // A card made after its note was read (the note kept in front is)
+        function test_card_made_after_the_note_loaded() {
+            const late = Qt.createComponent("../../../applet/contents/ui/NoteCard.qml").createObject(root, {note: note, width: 300, height: 200});
+            verify(late);
+            const lateEditor = find(late, "editor");
+            tryCompare(lateEditor, "text", "Groceries\nmilk\nbread\n\nCall mom");
+            late.destroy();
+        }
+
         function test_time_format() {
             compare(Time.format(0), "0:00");
             compare(Time.format(65000), "1:05");

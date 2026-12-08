@@ -360,8 +360,11 @@ void NoteEditor::setTextDocument(QTextDocument *doc)
         m_doc->disconnect(this);
     m_doc = doc;
     m_look = nullptr;
-    if (m_doc)
+    if (m_doc) {
         attach();
+        if (m_hasPendingLoad)
+            load(m_pendingLoad);
+    }
 }
 
 void NoteEditor::attach()
@@ -560,8 +563,14 @@ Md::Line NoteEditor::lineOf(const QTextBlock &b) const
 
 void NoteEditor::load(const QString &body)
 {
-    if (!m_doc)
+    if (!m_doc) {
+        // the text edit isn't wired up yet: load as soon as it is
+        m_pendingLoad = body;
+        m_hasPendingLoad = true;
+        m_body = body;
         return;
+    }
+    m_hasPendingLoad = false;
     const QList<Md::Line> lines = Md::parse(body);
     m_rawByCanonical.clear();
     int withCr = 0;
