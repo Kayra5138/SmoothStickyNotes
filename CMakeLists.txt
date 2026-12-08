@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(smooth-sticky-notes VERSION 0.1.0 LANGUAGES CXX)
+project(smooth-sticky-notes VERSION 0.2.0 LANGUAGES CXX)
 
 # Tests need Qt Test and run against the build; packages turn them off
 option(BUILD_TESTING "Build the tests" ON)
