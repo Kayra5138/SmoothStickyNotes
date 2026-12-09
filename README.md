@@ -6,16 +6,19 @@ Each note is a plain Markdown file in a notes folder (by default
 `~/Documents/Sticky Notes`; point it into an Obsidian vault and Obsidian,
 Syncthing and the phone see the same notes).
 
+Developed on [Codeberg](https://codeberg.org/Kayra5138/SmoothStickyNotes);
+[GitHub](https://github.com/Kayra5138/SmoothStickyNotes) is a mirror.
+
 ![Three notes on a desktop: a checklist with a picture, a shopping list, and a note with a link and a voice note, its format bar open](docs/screenshot.png)
 
 ## Install
 
 On Arch Linux and its relatives (CachyOS, EndeavourOS, Manjaro…), the ready
-package from the [latest release](https://github.com/Kayra5138/SmoothStickyNotes/releases/latest)
+package from the [latest release](https://codeberg.org/Kayra5138/SmoothStickyNotes/releases/latest)
 (pacman brings in what it needs):
 
 ```bash
-sudo pacman -U https://github.com/Kayra5138/SmoothStickyNotes/releases/download/v0.2.0/plasma6-applets-smooth-sticky-notes-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U https://codeberg.org/Kayra5138/SmoothStickyNotes/releases/download/v0.2.0/plasma6-applets-smooth-sticky-notes-0.2.0-1-x86_64.pkg.tar.zst
 ```
 
 An AUR package is on its way (its recipe is in `packaging/arch`).

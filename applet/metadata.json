@@ -13,7 +13,8 @@
         "License": "GPL-3.0-or-later",
         "Name": "Smooth Sticky Note",
         "Version": "0.2.0",
-        "Website": "https://github.com/Kayra5138/SmoothStickyNotes"
+        "Website": "https://codeberg.org/Kayra5138/SmoothStickyNotes",
+        "BugReportUrl": "https://codeberg.org/Kayra5138/SmoothStickyNotes/issues"
     },
     "X-Plasma-API-Minimum-Version": "6.0"
 }
