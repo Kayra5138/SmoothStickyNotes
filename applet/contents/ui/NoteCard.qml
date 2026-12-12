@@ -151,7 +151,10 @@ Item {
         }
         return null;
     }
-    onParentChanged: Qt.callLater(() => card.onDesktop = card.desktopBox() !== null)
+    function findDesktop() {
+        Qt.callLater(() => card.onDesktop = card.desktopBox() !== null);
+    }
+    onParentChanged: findDesktop()
 
     // What moves: the desktop's box, or (kept in front) the card itself
     function placeTarget() {
