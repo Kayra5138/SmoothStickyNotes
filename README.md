@@ -18,7 +18,7 @@ package from the [latest release](https://codeberg.org/Kayra5138/SmoothStickyNot
 (pacman brings in what it needs):
 
 ```bash
-sudo pacman -U https://codeberg.org/Kayra5138/SmoothStickyNotes/releases/download/v0.2.0/plasma6-applets-smooth-sticky-notes-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U https://codeberg.org/Kayra5138/SmoothStickyNotes/releases/download/v0.3.0/plasma6-applets-smooth-sticky-notes-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
 An AUR package is on its way (its recipe is in `packaging/arch`).
