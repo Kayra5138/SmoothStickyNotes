@@ -7,6 +7,7 @@
 #include <QList>
 #include <QPainterPath>
 #include <QPointF>
+#include <QPointer>
 #include <QPolygonF>
 #include <QQuickPaintedItem>
 #include <QRectF>
@@ -14,14 +15,26 @@
 #include <QtQml/qqmlregistration.h>
 
 // One line of a drawing, as drawn: the points the pointer went through. Its
-// look comes from the tool; a marker is wide and see-through.
+// look comes from the tool; a marker is wide and see-through, a brush swells
+// and thins with how hard (or, with a mouse, how slowly) it was drawn.
 struct Stroke
 {
-    enum Kind { Pen, Marker };
+    enum Kind { Pen, Marker, Brush };
     Kind kind = Pen;
     QColor color;   // the marker's see-through is not in it
-    qreal width = 3;
+    qreal width = 3; // a brush's, at full pressure
     QList<QPointF> points;
+    QList<qreal> pressures; // a brush's, one per point (0…1)
+
+    // A brush's centre line, finely: points with the width there
+    struct Sample
+    {
+        QPointF at;
+        qreal width;
+    };
+    QList<Sample> samples() const;
+    // A brush's outline, to fill
+    QPainterPath outline() const;
 
     QRectF bounds() const;
     bool operator==(const Stroke &o) const;
@@ -72,7 +85,7 @@ class Drawing : public QQuickPaintedItem
     Q_PROPERTY(int saveDelay READ saveDelay WRITE setSaveDelay NOTIFY saveDelayChanged)
 
 public:
-    enum Tool { Pen, Marker, Eraser, Select };
+    enum Tool { Pen, Marker, Eraser, Select, Brush };
     Q_ENUM(Tool)
 
     explicit Drawing(QQuickItem *parent = nullptr);
@@ -114,12 +127,15 @@ public:
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void deleteSelection();
+    // Erases everything (it can be undone)
+    Q_INVOKABLE void clear();
     // Writes a pending change now; false if nothing was written
     Q_INVOKABLE bool save();
 
     // --- what the pointer does (public for tests) ---------------------------
-    void beginStroke(QPointF at);
-    void extendStroke(QPointF to);
+    // pressure: a stylus's; < 0 from a mouse (the brush then follows its speed)
+    void beginStroke(QPointF at, qreal pressure = -1, qint64 time = 0);
+    void extendStroke(QPointF to, qreal pressure = -1, qint64 time = 0);
     void endStroke();
     // Takes away what lies within radius of the segment
     void eraseAlong(QPointF from, QPointF to, qreal radius);
@@ -171,6 +187,9 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void mouseUngrabEvent() override;
+    // a stylus's own events reach only the window: taken there
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
     void hoverMoveEvent(QHoverEvent *event) override;
     void hoverLeaveEvent(QHoverEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
@@ -181,6 +200,11 @@ private:
     // The corner of the selection frame at a point (0…3), or -1
     int handleAt(QPointF p) const;
     void updateCursor(QPointF p);
+    // a mouse or a stylus (pressure < 0: a mouse)
+    void pointerPress(QPointF p, qreal pressure, qint64 time);
+    void pointerMove(QPointF p, qreal pressure, qint64 time);
+    // The item a click at this point (the window's) would reach
+    QQuickItem *mouseItemAt(QQuickItem *item, QPointF scenePos) const;
     void pushUndo();
     void changed(bool save = true);
     void setSelected(const QList<int> &rows);
@@ -197,8 +221,14 @@ private:
 
     bool m_editing = false;
     Tool m_tool = Pen;
-    QColor m_color[4];
-    int m_thickness[4] = {1, 1, 1, 1};
+    QColor m_color[5];
+    int m_thickness[5] = {1, 1, 1, 1, 1};
+    // the brush with a mouse: when the last point came, and the pressure it got
+    qint64 m_lastTime = 0;
+    qreal m_lastPressure = 0.5;
+    // a stylus is drawing: the mouse events some platforms add are the same moves
+    bool m_stylusDown = false;
+    QPointer<QQuickWindow> m_window;
     QColor m_ink = Qt::black;
     QColor m_accent = QColor(0x3d, 0xae, 0xe9);
 

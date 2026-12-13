@@ -12,7 +12,9 @@
 #include <QPainter>
 #include <QPainterPathStroker>
 #include <QQuickWindow>
+#include <QPointingDevice>
 #include <QSaveFile>
+#include <QTabletEvent>
 #include <QXmlStreamReader>
 #include <QtMath>
 
@@ -82,6 +84,23 @@ void paintStroke(QPainter &painter, const Stroke &s)
     QColor c = s.color;
     if (s.kind == Stroke::Marker)
         c.setAlphaF(MarkerAlpha);
+    if (s.kind == Stroke::Brush) {
+        // short round-ended pieces, each as wide as the brush was there (it is
+        // solid, so where they overlap doesn't show)
+        const auto samples = s.samples();
+        if (samples.size() == 1) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(c);
+            painter.drawEllipse(samples.first().at, samples.first().width / 2, samples.first().width / 2);
+            return;
+        }
+        painter.setBrush(Qt::NoBrush);
+        for (qsizetype i = 1; i < samples.size(); ++i) {
+            painter.setPen(QPen(c, (samples.at(i - 1).width + samples.at(i).width) / 2, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(samples.at(i - 1).at, samples.at(i).at);
+        }
+        return;
+    }
     if (s.points.size() == 1) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(c);
@@ -104,7 +123,88 @@ QRectF Stroke::bounds() const
 
 bool Stroke::operator==(const Stroke &o) const
 {
-    return kind == o.kind && color == o.color && width == o.width && points == o.points;
+    return kind == o.kind && color == o.color && width == o.width && points == o.points && pressures == o.pressures;
+}
+
+QList<Stroke::Sample> Stroke::samples() const
+{
+    QList<Sample> out;
+    const qsizetype n = points.size();
+    if (n == 0)
+        return out;
+    // never thinner than a sixth of the full width
+    const auto w = [&](qsizetype i) {
+        return width * (pressures.size() == n ? 0.16 + 0.84 * std::clamp(pressures.at(i), 0.0, 1.0) : 1.0);
+    };
+    out << Sample{points.first(), w(0)};
+    if (n == 1)
+        return out;
+    const auto line = [&](QPointF a, qreal wa, QPointF b, qreal wb) {
+        const int steps = std::max(1, int(std::ceil(QLineF(a, b).length() / 1.5)));
+        for (int k = 1; k <= steps; ++k) {
+            const qreal t = qreal(k) / steps;
+            out << Sample{a + (b - a) * t, wa + (wb - wa) * t};
+        }
+    };
+    // the same curve as pathOf(): through the midpoints, bending at the points
+    QPointF from = points.first();
+    qreal wFrom = w(0);
+    for (qsizetype i = 1; i + 1 < n; ++i) {
+        const QPointF c = points.at(i);
+        const QPointF to = (points.at(i) + points.at(i + 1)) / 2;
+        const qreal wc = w(i), wTo = (w(i) + w(i + 1)) / 2;
+        const qreal len = QLineF(from, c).length() + QLineF(c, to).length();
+        const int steps = std::max(1, int(std::ceil(len / 1.5)));
+        for (int k = 1; k <= steps; ++k) {
+            const qreal t = qreal(k) / steps, u = 1 - t;
+            out << Sample{u * u * from + 2 * u * t * c + t * t * to, u * u * wFrom + 2 * u * t * wc + t * t * wTo};
+        }
+        from = to;
+        wFrom = wTo;
+    }
+    line(from, wFrom, points.last(), w(n - 1));
+    return out;
+}
+
+QPainterPath Stroke::outline() const
+{
+    QPainterPath path;
+    const auto s = samples();
+    if (s.isEmpty())
+        return path;
+    if (s.size() == 1) {
+        path.addEllipse(s.first().at, s.first().width / 2, s.first().width / 2);
+        return path;
+    }
+    // each side half a width off the centre line, joined by round ends
+    const qsizetype n = s.size();
+    QList<QPointF> tangents(n), left(n), right(n);
+    for (qsizetype j = 0; j < n; ++j) {
+        QPointF t = s.at(std::min(j + 1, n - 1)).at - s.at(std::max<qsizetype>(j - 1, 0)).at;
+        const qreal len = std::hypot(t.x(), t.y());
+        t = len > 0 ? t / len : (j > 0 ? tangents.at(j - 1) : QPointF(1, 0));
+        tangents[j] = t;
+        const QPointF normal(-t.y(), t.x());
+        left[j] = s.at(j).at + normal * s.at(j).width / 2;
+        right[j] = s.at(j).at - normal * s.at(j).width / 2;
+    }
+    const auto cap = [&](qsizetype j, qreal sign) {
+        const QPointF t = tangents.at(j) * sign, normal(-tangents.at(j).y() * sign, tangents.at(j).x() * sign);
+        const qreal r = s.at(j).width / 2;
+        for (int k = 1; k < 8; ++k) {
+            const qreal a = M_PI * k / 8;
+            path.lineTo(s.at(j).at + (normal * std::cos(a) + t * std::sin(a)) * r);
+        }
+    };
+    path.moveTo(left.first());
+    for (qsizetype j = 1; j < n; ++j)
+        path.lineTo(left.at(j));
+    cap(n - 1, 1);
+    for (qsizetype j = n - 1; j >= 0; --j)
+        path.lineTo(right.at(j));
+    cap(0, -1);
+    path.closeSubpath();
+    return path;
 }
 
 Drawing::Drawing(QQuickItem *parent)
@@ -120,6 +220,11 @@ Drawing::Drawing(QQuickItem *parent)
     m_reloadTimer.setInterval(100);
     connect(&m_reloadTimer, &QTimer::timeout, this, &Drawing::onFileChanged);
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_reloadTimer.start(); });
+    // made straight into a window: its scene change came before this was a Drawing
+    if (window()) {
+        m_window = window();
+        m_window->installEventFilter(this);
+    }
 }
 
 Drawing::~Drawing()
@@ -349,6 +454,31 @@ QByteArray Drawing::toSvg(const QList<Stroke> &strokes)
         const auto &p = s.points;
         if (p.isEmpty())
             continue;
+        QString pts;
+        for (const QPointF &q : p) {
+            if (!pts.isEmpty())
+                pts += u' ';
+            pts += num(q.x()) + u',' + num(q.y());
+        }
+        if (s.kind == Stroke::Brush) {
+            // its outline, filled: other programs can't stroke a changing width
+            const QPainterPath o = s.outline();
+            QString d;
+            for (int i = 0; i < o.elementCount(); ++i) {
+                const auto e = o.elementAt(i);
+                d += (d.isEmpty() ? QString() : QStringLiteral(" ")) + (e.isMoveTo() ? u'M' : u'L') + num(e.x) + u' ' + num(e.y);
+            }
+            d += QLatin1String(" Z");
+            QString pressures;
+            for (qreal q : s.pressures) {
+                if (!pressures.isEmpty())
+                    pressures += u' ';
+                pressures += QString::number(std::round(q * 100) / 100);
+            }
+            out += QStringLiteral("<path data-tool=\"brush\" d=\"%1\" fill=\"%2\" stroke=\"none\" data-width=\"%3\" data-points=\"%4\" data-pressures=\"%5\"/>\n")
+                       .arg(d, s.color.name(QColor::HexRgb), num(s.width), pts, pressures);
+            continue;
+        }
         QString d = u'M' + num(p.first().x()) + u' ' + num(p.first().y());
         if (p.size() == 1) {
             d += QLatin1String(" l 0 0");
@@ -358,12 +488,6 @@ QByteArray Drawing::toSvg(const QList<Stroke> &strokes)
                 d += QStringLiteral(" Q%1 %2 %3 %4").arg(num(p.at(i).x()), num(p.at(i).y()), num(m.x()), num(m.y()));
             }
             d += QStringLiteral(" L%1 %2").arg(num(p.last().x()), num(p.last().y()));
-        }
-        QString pts;
-        for (const QPointF &q : p) {
-            if (!pts.isEmpty())
-                pts += u' ';
-            pts += num(q.x()) + u',' + num(q.y());
         }
         const bool marker = s.kind == Stroke::Marker;
         out += QStringLiteral("<path data-tool=\"%1\" d=\"%2\" fill=\"none\" stroke=\"%3\"%4 stroke-width=\"%5\" "
@@ -394,12 +518,14 @@ QList<Stroke> Drawing::fromSvg(const QByteArray &svg, bool *ok)
         if (pts.isEmpty())
             continue;
         Stroke s;
-        s.kind = a.value(QLatin1String("data-tool")) == QLatin1String("marker") ? Stroke::Marker : Stroke::Pen;
-        s.color = QColor(a.value(QLatin1String("stroke")).toString());
+        const auto tool = a.value(QLatin1String("data-tool"));
+        s.kind = tool == QLatin1String("marker") ? Stroke::Marker : tool == QLatin1String("brush") ? Stroke::Brush : Stroke::Pen;
+        const bool brush = s.kind == Stroke::Brush;
+        s.color = QColor(a.value(brush ? QLatin1String("fill") : QLatin1String("stroke")).toString());
         if (!s.color.isValid())
             s.color = Qt::black;
         bool wOk = false;
-        s.width = a.value(QLatin1String("stroke-width")).toDouble(&wOk);
+        s.width = a.value(brush ? QLatin1String("data-width") : QLatin1String("stroke-width")).toDouble(&wOk);
         if (!wOk || s.width <= 0)
             s.width = 3;
         const auto pairs = QStringView(pts).split(u' ', Qt::SkipEmptyParts);
@@ -410,6 +536,13 @@ QList<Stroke> Drawing::fromSvg(const QByteArray &svg, bool *ok)
             const qreal y = comma > 0 ? pair.mid(comma + 1).toDouble(&yOk) : 0;
             if (xOk && yOk)
                 s.points << QPointF(x, y);
+        }
+        if (brush) {
+            const auto values = a.value(QLatin1String("data-pressures")).split(u' ', Qt::SkipEmptyParts);
+            for (const auto v : values)
+                s.pressures << std::clamp(v.toDouble(), 0.0, 1.0);
+            if (s.pressures.size() != s.points.size())
+                s.pressures = QList<qreal>(s.points.size(), 1.0);
         }
         if (!s.points.isEmpty())
             strokes << s;
@@ -501,6 +634,7 @@ qreal Drawing::widthFor(Tool t, int size) const
     static const qreal pen[] = {1.5, 3, 6};
     static const qreal marker[] = {10, 16, 26};
     static const qreal eraser[] = {5, 11, 22}; // a radius
+    static const qreal brush[] = {4, 8, 14};   // at full pressure
     size = std::clamp(size, 0, 2);
     switch (t) {
     case Pen:
@@ -509,6 +643,8 @@ qreal Drawing::widthFor(Tool t, int size) const
         return marker[size];
     case Eraser:
         return eraser[size];
+    case Brush:
+        return brush[size];
     case Select:
         break;
     }
@@ -572,14 +708,20 @@ void Drawing::redo()
     changed();
 }
 
-void Drawing::beginStroke(QPointF at)
+void Drawing::beginStroke(QPointF at, qreal pressure, qint64 time)
 {
     pushUndo();
     Stroke s;
-    s.kind = m_tool == Marker ? Stroke::Marker : Stroke::Pen;
+    s.kind = m_tool == Marker ? Stroke::Marker : m_tool == Brush ? Stroke::Brush : Stroke::Pen;
     s.color = color();
-    s.width = widthFor(m_tool == Marker ? Marker : Pen, thickness());
+    s.width = widthFor(m_tool == Marker || m_tool == Brush ? m_tool : Pen, thickness());
     s.points << at;
+    if (s.kind == Stroke::Brush) {
+        // a mouse starts light and gets heavier as it slows
+        m_lastPressure = pressure >= 0 ? pressure : 0.45;
+        m_lastTime = time;
+        s.pressures << m_lastPressure;
+    }
     m_strokes << s;
     m_drag = Drag::Stroke;
     m_cacheValid = false; // the cache without this line
@@ -587,14 +729,26 @@ void Drawing::beginStroke(QPointF at)
     update();
 }
 
-void Drawing::extendStroke(QPointF to)
+void Drawing::extendStroke(QPointF to, qreal pressure, qint64 time)
 {
     if (m_drag != Drag::Stroke || m_strokes.isEmpty())
         return;
-    auto &pts = m_strokes.last().points;
-    if (QLineF(pts.last(), to).length() < 0.75)
+    Stroke &s = m_strokes.last();
+    const qreal dist = QLineF(s.points.last(), to).length();
+    if (dist < 0.75)
         return;
-    pts << to;
+    if (s.kind == Stroke::Brush) {
+        if (pressure < 0) {
+            // the mouse's speed (px/ms) stands in for pressure: fast is light
+            const qreal dt = time > m_lastTime ? qreal(time - m_lastTime) : 16;
+            const qreal target = std::clamp(1.05 - 0.45 * dist / dt, 0.25, 1.0);
+            pressure = m_lastPressure * 0.65 + target * 0.35;
+        }
+        m_lastPressure = pressure;
+        m_lastTime = time;
+        s.pressures << pressure;
+    }
+    s.points << to;
     update();
 }
 
@@ -618,49 +772,57 @@ void Drawing::eraseAlong(QPointF from, QPointF to, qreal radius)
             out << s;
             continue;
         }
+        const bool pressured = s.pressures.size() == s.points.size();
+        const auto pressureAt = [&](qsizetype i) { return pressured ? s.pressures.at(i) : 1.0; };
         // points where the eraser passes close enough, then what stays
         QList<QPointF> pts;
+        QList<qreal> prs;
         const qreal step = std::max<qreal>(0.75, reach / 3);
         for (qsizetype i = 0; i < s.points.size(); ++i) {
             const QPointF p = s.points.at(i);
             pts << p;
+            prs << pressureAt(i);
             if (i + 1 < s.points.size()) {
                 const QPointF q = s.points.at(i + 1);
                 const qreal len = QLineF(p, q).length();
                 if (len > step && segmentDistance(p, q, from, to) < reach) {
                     const int n = int(std::ceil(len / step));
-                    for (int k = 1; k < n; ++k)
-                        pts << p + (q - p) * (qreal(k) / n);
+                    for (int k = 1; k < n; ++k) {
+                        const qreal t = qreal(k) / n;
+                        pts << p + (q - p) * t;
+                        prs << pressureAt(i) + (pressureAt(i + 1) - pressureAt(i)) * t;
+                    }
                 }
             }
         }
-        QList<QList<QPointF>> runs;
-        QList<QPointF> run;
+        QList<Stroke> pieces;
+        Stroke run = s;
+        run.points.clear();
+        run.pressures.clear();
         bool cut = false;
-        for (const QPointF &p : std::as_const(pts)) {
-            if (distToSegment(p, from, to) < reach) {
+        const auto finish = [&] {
+            if (run.points.size() >= 2) // shorter is a speck
+                pieces << run;
+            run.points.clear();
+            run.pressures.clear();
+        };
+        for (qsizetype i = 0; i < pts.size(); ++i) {
+            if (distToSegment(pts.at(i), from, to) < reach) {
                 cut = true;
-                if (!run.isEmpty())
-                    runs << run;
-                run.clear();
+                finish();
             } else {
-                run << p;
+                run.points << pts.at(i);
+                if (pressured)
+                    run.pressures << prs.at(i);
             }
         }
-        if (!run.isEmpty())
-            runs << run;
+        finish();
         if (!cut) {
             out << s;
             continue;
         }
         any = true;
-        for (const auto &r : std::as_const(runs)) {
-            if (r.size() < 2) // a speck
-                continue;
-            Stroke piece = s;
-            piece.points = r;
-            out << piece;
-        }
+        out << pieces;
     }
     if (!any)
         return;
@@ -737,6 +899,16 @@ void Drawing::deleteSelection()
     changed();
 }
 
+void Drawing::clear()
+{
+    if (m_strokes.isEmpty())
+        return;
+    pushUndo();
+    m_strokes.clear();
+    setSelected({});
+    changed();
+}
+
 QRectF Drawing::selectionFrame() const
 {
     QRectF f;
@@ -805,6 +977,7 @@ void Drawing::updateCursor(QPointF p)
     switch (m_tool) {
     case Pen:
     case Marker:
+    case Brush:
         setCursor(Qt::CrossCursor);
         break;
     case Eraser:
@@ -823,22 +996,110 @@ void Drawing::updateCursor(QPointF p)
     }
 }
 
+// A stylus's pressure (its mouse events carry it); -1 for a mouse
+static qreal stylusPressure(const QPointerEvent *event)
+{
+    const auto *device = event->pointingDevice();
+    if (!device || device->type() != QInputDevice::DeviceType::Stylus || event->points().isEmpty())
+        return -1;
+    const qreal p = event->points().first().pressure();
+    return p > 0 ? p : -1;
+}
+
 void Drawing::mousePressEvent(QMouseEvent *event)
 {
+    if (m_stylusDown) {
+        event->accept();
+        return;
+    }
     if (!m_editing || event->button() != Qt::LeftButton) {
         event->ignore();
         return;
     }
+    pointerPress(event->position(), stylusPressure(event), event->timestamp());
+    event->accept();
+}
+
+void Drawing::mouseMoveEvent(QMouseEvent *event)
+{
+    if (m_stylusDown) {
+        event->accept();
+        return;
+    }
+    pointerMove(event->position(), stylusPressure(event), event->timestamp());
+    event->accept();
+}
+
+void Drawing::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (!m_stylusDown)
+        mouseUngrabEvent();
+    event->accept();
+}
+
+void Drawing::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    QQuickPaintedItem::itemChange(change, value);
+    if (change != ItemSceneChange)
+        return;
+    if (m_window)
+        m_window->removeEventFilter(this);
+    m_window = value.window;
+    if (m_window)
+        m_window->installEventFilter(this);
+}
+
+QQuickItem *Drawing::mouseItemAt(QQuickItem *item, QPointF scenePos) const
+{
+    if (!item->isVisible() || !item->isEnabled())
+        return nullptr;
+    const QPointF local = item->mapFromScene(scenePos);
+    const auto children = item->childItems(); // bottom to top
+    for (auto it = children.crbegin(); it != children.crend(); ++it) {
+        if (QQuickItem *hit = mouseItemAt(*it, scenePos))
+            return hit;
+    }
+    if ((item->acceptedMouseButtons() & Qt::LeftButton) && item->contains(local))
+        return item;
+    return nullptr;
+}
+
+bool Drawing::eventFilter(QObject *watched, QEvent *event)
+{
+    const auto type = event->type();
+    if (type != QEvent::TabletPress && type != QEvent::TabletMove && type != QEvent::TabletRelease)
+        return QQuickPaintedItem::eventFilter(watched, event);
+    auto *t = static_cast<QTabletEvent *>(event);
+    if (type == QEvent::TabletPress) {
+        // only where a click would reach this (not a popup over it)
+        if (!m_editing || t->button() != Qt::LeftButton || !m_window || mouseItemAt(m_window->contentItem(), t->scenePosition()) != this)
+            return false;
+        m_stylusDown = true;
+        pointerPress(mapFromScene(t->scenePosition()), t->pressure(), t->timestamp());
+    } else if (!m_stylusDown) {
+        return false;
+    } else if (type == QEvent::TabletMove) {
+        pointerMove(mapFromScene(t->scenePosition()), t->pressure(), t->timestamp());
+    } else {
+        m_stylusDown = false;
+        mouseUngrabEvent();
+    }
+    t->accept();
+    return true;
+}
+
+void Drawing::pointerPress(QPointF p, qreal pressure, qint64 time)
+{
     forceActiveFocus(Qt::MouseFocusReason);
     setKeepMouseGrab(true);
-    const QPointF p = event->position();
     m_pressAt = p;
     m_last = p;
     switch (m_tool) {
     case Pen:
     case Marker:
+    case Brush:
         setSelected({});
-        beginStroke(p);
+        beginStroke(p, pressure, time);
         break;
     case Eraser:
         beginChange();
@@ -860,16 +1121,14 @@ void Drawing::mousePressEvent(QMouseEvent *event)
         }
         break;
     }
-    event->accept();
 }
 
-void Drawing::mouseMoveEvent(QMouseEvent *event)
+void Drawing::pointerMove(QPointF p, qreal pressure, qint64 time)
 {
-    const QPointF p = event->position();
     m_hover = p;
     switch (m_drag) {
     case Drag::Stroke:
-        extendStroke(p);
+        extendStroke(p, pressure, time);
         break;
     case Drag::Erase:
         eraseAlong(m_last, p, widthFor(Eraser, thickness()));
@@ -904,13 +1163,6 @@ void Drawing::mouseMoveEvent(QMouseEvent *event)
         break;
     }
     m_last = p;
-    event->accept();
-}
-
-void Drawing::mouseReleaseEvent(QMouseEvent *event)
-{
-    mouseUngrabEvent();
-    event->accept();
 }
 
 void Drawing::mouseUngrabEvent()

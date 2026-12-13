@@ -507,6 +507,53 @@ Item {
             tryCompare(card, "drawMode", false);
         }
 
+        function test_brush_custom_color_and_clear() {
+            show("brush");
+            const layer = startDrawing();
+            mouseClick(find(card, "brushTool"));
+            compare(layer.tool, Drawing.Brush);
+            drawLine(layer, Qt.point(30, 60), Qt.point(200, 90));
+            compare(layer.count, 1);
+
+            // a color from the picker: it shows as the current one
+            mouseClick(find(card, "inkButton"));
+            const inks = find(card, "inkPopup");
+            tryVerify(() => inks.opened);
+            verify(!find(card, "colorPicker").visible);
+            mouseClick(find(card, "moreColors"));
+            const picker = find(card, "colorPicker");
+            tryVerify(() => picker.visible);
+            const square = find(card, "pickerSquare");
+            mouseClick(square, square.width * 0.8, square.height * 0.2);
+            const hue = find(card, "pickerHue");
+            mouseClick(hue, hue.width * 0.62, hue.height / 2);
+            const picked = layer.color;
+            verify(!Qt.colorEqual(picked, card.ink));
+            verify(find(card, "customSwatch").visible);
+            // by its #rrggbb
+            const hex = find(card, "pickerHex");
+            hex.forceActiveFocus();
+            hex.selectAll();
+            typeText("2f9e44");
+            verify(Qt.colorEqual(layer.color, "#2f9e44"));
+            verify(!find(card, "customSwatch").visible); // one of the palette's
+            inks.close();
+            tryVerify(() => !inks.visible);
+
+            // erase everything: it asks first, and undo brings it back
+            mouseClick(find(card, "clearDrawing"));
+            const ask = find(card, "clearPopup");
+            tryVerify(() => ask.opened);
+            compare(layer.count, 1);
+            mouseClick(find(card, "confirmClear"));
+            compare(layer.count, 0);
+            tryVerify(() => !ask.visible);
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            compare(layer.count, 1);
+            keyClick(Qt.Key_Escape);
+            tryCompare(card, "drawMode", false);
+        }
+
         function test_time_format() {
             compare(Time.format(0), "0:00");
             compare(Time.format(65000), "1:05");

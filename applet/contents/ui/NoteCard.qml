@@ -220,7 +220,7 @@ Item {
     // they are open (in its window's coordinates)
     readonly property var inputRects: {
         const rects = [Qt.rect(card.x, card.y, card.width, card.height)];
-        for (const p of [colorPopup, picker, linkCard, linkEditor, formatBar.headingMenu, drawBar.inkPopup, drawBar.thicknessPopup]) {
+        for (const p of [colorPopup, picker, linkCard, linkEditor, formatBar.headingMenu, drawBar.inkPopup, drawBar.thicknessPopup, drawBar.clearPopup]) {
             if (p.visible && p.parent) {
                 const at = p.parent.mapToItem(null, p.x, p.y);
                 rects.push(Qt.rect(at.x, at.y, p.width, p.height));

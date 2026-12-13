@@ -5,9 +5,9 @@ import org.kde.kirigami as Kirigami
 import StickyNotes.Core
 
 // The bar under the note while drawing: the way back to writing, the tools,
-// the current tool's color and thickness (each opens its choices), and undo.
-// Like the format bar, it scrolls sideways when the note is too narrow for it.
-Flickable {
+// the current tool's color and thickness (each opens its choices), undo, and
+// erasing everything. On a narrow note it takes a second row.
+Item {
     id: bar
 
     property Drawing drawing
@@ -20,8 +20,9 @@ Flickable {
     // open choices, for a note kept in front (its window takes the mouse only there)
     readonly property alias inkPopup: inkPopup
     readonly property alias thicknessPopup: thicknessPopup
+    readonly property alias clearPopup: clearPopup
 
-    readonly property bool inks: drawing && (drawing.tool === Drawing.Pen || drawing.tool === Drawing.Marker)
+    readonly property bool inks: drawing && (drawing.tool === Drawing.Pen || drawing.tool === Drawing.Brush || drawing.tool === Drawing.Marker)
     readonly property var colors: !drawing ? [] : drawing.tool === Drawing.Marker
         ? ["#f5c400", "#ff8fab", "#69db7c", "#74c0fc", "#b197fc"]
         : [bar.ink, "#e5484d", "#f08c00", "#2f9e44", "#1c7ed6", "#7048e8"]
@@ -31,20 +32,19 @@ Flickable {
     }
 
     implicitHeight: row.implicitHeight + Kirigami.Units.smallSpacing * 2
-    contentWidth: row.implicitWidth + Kirigami.Units.smallSpacing * 2
-    contentHeight: height
-    flickableDirection: Flickable.HorizontalFlick
-    boundsBehavior: Flickable.StopAtBounds
     clip: true
 
     // (inline components can't see this file's ids: what they need comes in)
-    component Separator: Rectangle {
+    component Separator: Item {
         required property color ink
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: Kirigami.Units.gridUnit
-        Layout.leftMargin: Kirigami.Units.smallSpacing
-        Layout.rightMargin: Kirigami.Units.smallSpacing
-        color: Qt.rgba(ink.r, ink.g, ink.b, 0.2)
+        width: Kirigami.Units.smallSpacing * 2 + 1
+        height: Math.round(Kirigami.Units.gridUnit * 1.2)
+        Rectangle {
+            anchors.centerIn: parent
+            width: 1
+            height: Kirigami.Units.gridUnit
+            color: Qt.rgba(parent.ink.r, parent.ink.g, parent.ink.b, 0.2)
+        }
     }
 
     component ToolButton: FormatButton {
@@ -56,9 +56,52 @@ Flickable {
         onClicked: drawing.tool = tool
     }
 
+    // A color to pick; the current one wears a ring
+    component Swatch: QQC2.AbstractButton {
+        id: swatch
+        property color swatchColor
+        property bool on: false
+        focusPolicy: Qt.NoFocus
+        hoverEnabled: true
+        width: Math.round(Kirigami.Units.gridUnit * 1.3)
+        height: width
+
+        contentItem: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                readonly property real d: swatch.hovered ? Kirigami.Units.gridUnit * 0.9 : Kirigami.Units.gridUnit * 0.75
+                width: d
+                height: d
+                radius: d / 2
+                color: swatch.swatchColor
+                border.width: 1
+                border.color: Qt.rgba(0, 0, 0, 0.25)
+
+                Behavior on width {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration }
+                }
+                Behavior on height {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration }
+                }
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                visible: swatch.on
+                width: Kirigami.Units.gridUnit * 1.15
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: 1.5
+                border.color: Kirigami.Theme.textColor
+            }
+        }
+    }
+
     // The choices, over the bar
     component Choices: QQC2.Popup {
         y: -height - Kirigami.Units.smallSpacing
+        // kept inside the window, however wide it grows
+        margins: Kirigami.Units.smallSpacing
         padding: Kirigami.Units.smallSpacing
         background: Kirigami.ShadowedRectangle {
             Kirigami.Theme.colorSet: Kirigami.Theme.Window
@@ -72,10 +115,11 @@ Flickable {
         }
     }
 
-    RowLayout {
+    Flow {
         id: row
         x: Kirigami.Units.smallSpacing
-        anchors.verticalCenter: parent.verticalCenter
+        y: Kirigami.Units.smallSpacing
+        width: parent.width - Kirigami.Units.smallSpacing * 2
         spacing: Math.round(Kirigami.Units.smallSpacing / 2)
 
         // first, where it is always in view: back to writing
@@ -109,6 +153,15 @@ Flickable {
             tool: Drawing.Pen
             iconName: "draw-freehand"
             toolTip: "Pen"
+        }
+        ToolButton {
+            drawing: bar.drawing
+            ink: bar.ink
+            onTouched: bar.touched()
+            objectName: "brushTool"
+            tool: Drawing.Brush
+            iconName: "draw-calligraphic"
+            toolTip: "Brush: thicker as you slow down, or press harder with a pen tablet"
         }
         ToolButton {
             drawing: bar.drawing
@@ -159,59 +212,69 @@ Flickable {
                 id: inkPopup
                 objectName: "inkPopup"
                 x: -padding
+                onAboutToShow: {
+                    more.checked = false;
+                    picker.show(bar.drawing.color);
+                }
                 onClosed: bar.touched()
 
-                contentItem: Row {
-                    spacing: Math.round(Kirigami.Units.smallSpacing / 2)
-                    Repeater {
-                        // by count: the buttons stay while the colors change with the paper
-                        model: bar.colors.length
-                        delegate: QQC2.AbstractButton {
-                            id: swatch
-                            required property int index
-                            readonly property color modelData: bar.colors[index] ?? "transparent"
-                            readonly property bool on: bar.drawing && Qt.colorEqual(bar.drawing.color, modelData)
-                            objectName: "inkSwatch" + index
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Row {
+                        spacing: Math.round(Kirigami.Units.smallSpacing / 2)
+                        Repeater {
+                            // by count: the buttons stay while the colors change with the paper
+                            model: bar.colors.length
+                            delegate: Swatch {
+                                required property int index
+                                objectName: "inkSwatch" + index
+                                swatchColor: bar.colors[index] ?? "transparent"
+                                on: bar.drawing && Qt.colorEqual(bar.drawing.color, swatchColor)
+                                onClicked: {
+                                    bar.drawing.color = swatchColor;
+                                    inkPopup.close();
+                                }
+                            }
+                        }
+                        // a color picked below, while it is the current one
+                        Swatch {
+                            objectName: "customSwatch"
+                            visible: bar.drawing && !bar.colors.some(c => Qt.colorEqual(c, bar.drawing.color))
+                            swatchColor: bar.drawing ? bar.drawing.color : "transparent"
+                            on: true
+                            onClicked: inkPopup.close()
+                        }
+                        QQC2.AbstractButton {
+                            id: more
+                            objectName: "moreColors"
+                            checkable: true
                             focusPolicy: Qt.NoFocus
                             hoverEnabled: true
                             width: Math.round(Kirigami.Units.gridUnit * 1.3)
                             height: width
-                            onClicked: {
-                                bar.drawing.color = modelData;
-                                inkPopup.close();
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.text: "More colors"
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            background: Rectangle {
+                                radius: Kirigami.Units.cornerRadius
+                                color: Kirigami.Theme.textColor
+                                opacity: more.checked ? 0.16 : more.hovered ? 0.08 : 0
                             }
-
-                            contentItem: Item {
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    readonly property real d: swatch.hovered ? Kirigami.Units.gridUnit * 0.9 : Kirigami.Units.gridUnit * 0.75
-                                    width: d
-                                    height: d
-                                    radius: d / 2
-                                    color: swatch.modelData
-                                    border.width: 1
-                                    border.color: Qt.rgba(0, 0, 0, 0.25)
-
-                                    Behavior on width {
-                                        NumberAnimation { duration: Kirigami.Units.shortDuration }
-                                    }
-                                    Behavior on height {
-                                        NumberAnimation { duration: Kirigami.Units.shortDuration }
-                                    }
-                                }
-                                // the current one: a ring around it
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    visible: swatch.on
-                                    width: Kirigami.Units.gridUnit * 1.15
-                                    height: width
-                                    radius: width / 2
-                                    color: "transparent"
-                                    border.width: 1.5
-                                    border.color: Kirigami.Theme.textColor
-                                }
+                            contentItem: Kirigami.Icon {
+                                source: "color-picker"
+                                implicitWidth: Kirigami.Units.iconSizes.small
+                                implicitHeight: implicitWidth
                             }
                         }
+                    }
+
+                    ColorPicker {
+                        id: picker
+                        objectName: "colorPicker"
+                        visible: more.checked
+                        Layout.alignment: Qt.AlignHCenter
+                        onPicked: c => bar.drawing.color = c
                     }
                 }
             }
@@ -322,6 +385,43 @@ Flickable {
             toolTip: "Redo (Ctrl+Shift+Z)"
             onPressed: bar.touched()
             onClicked: bar.drawing.redo()
+        }
+
+        // everything, after asking
+        FormatButton {
+            objectName: "clearDrawing"
+            visible: bar.drawing && !bar.drawing.empty
+            iconName: "edit-clear-all"
+            ink: bar.ink
+            on: clearPopup.opened
+            toolTip: "Erase everything"
+            onPressed: bar.touched()
+            onClicked: clearPopup.opened ? clearPopup.close() : clearPopup.open()
+
+            Choices {
+                id: clearPopup
+                objectName: "clearPopup"
+                x: Math.min(0, parent.width - width)
+                padding: Kirigami.Units.smallSpacing * 2
+                onClosed: bar.touched()
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing * 2
+                    QQC2.Label {
+                        text: "Erase the whole drawing?"
+                    }
+                    QQC2.Button {
+                        objectName: "confirmClear"
+                        focusPolicy: Qt.NoFocus
+                        icon.name: "edit-clear-all"
+                        text: "Erase"
+                        onClicked: {
+                            bar.drawing.clear();
+                            clearPopup.close();
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -2,6 +2,11 @@
 #include "notefile.h"
 
 #include <QDir>
+#include <QPointingDevice>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTabletEvent>
+#include <qpa/qwindowsysteminterface.h>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -303,6 +308,126 @@ private Q_SLOTS:
         QCOMPARE(d.extentBottom(), 200 + 1.5);
     }
 
+    void brushFollowsTheMousesSpeed()
+    {
+        Drawing d;
+        d.setTool(Drawing::Brush);
+        d.beginStroke({0, 0}, -1, 1000);
+        // slow: 1 px a millisecond … then fast: 8 px a millisecond
+        qint64 t = 1000;
+        qreal x = 0;
+        for (int i = 0; i < 10; ++i)
+            d.extendStroke({x += 2, 0}, -1, t += 10);
+        const qreal slow = d.strokes().last().pressures.last();
+        for (int i = 0; i < 10; ++i)
+            d.extendStroke({x += 40, 0}, -1, t += 5);
+        const qreal fast = d.strokes().last().pressures.last();
+        d.endStroke();
+        QVERIFY2(slow > 0.85, qPrintable(QString::number(slow)));
+        QVERIFY2(fast < 0.4, qPrintable(QString::number(fast)));
+        const Stroke s = d.strokes().last();
+        QCOMPARE(s.kind, Stroke::Brush);
+        QCOMPARE(s.pressures.size(), s.points.size());
+        QCOMPARE(s.width, d.widthFor(Drawing::Brush, 1));
+    }
+
+    void brushTakesAStylussPressure()
+    {
+        Drawing d;
+        d.setTool(Drawing::Brush);
+        d.beginStroke({0, 0}, 0.2);
+        d.extendStroke({10, 0}, 0.9);
+        d.endStroke();
+        QCOMPARE(d.strokes().last().pressures, QList<qreal>({0.2, 0.9}));
+        // its width follows along the line
+        const auto samples = d.strokes().last().samples();
+        QVERIFY(samples.size() > 4);
+        QVERIFY(samples.first().width < samples.last().width);
+    }
+
+    void brushInSvg()
+    {
+        Stroke b = line({{10, 10}, {30, 20}, {50, 12}}, 8, Stroke::Brush, QColor(0x1c, 0x7e, 0xd6));
+        b.pressures = {0.3, 1, 0.55};
+        const QByteArray svg = Drawing::toSvg({b});
+        QVERIFY(svg.contains("data-tool=\"brush\""));
+        QVERIFY(svg.contains("fill=\"#1c7ed6\""));
+        QVERIFY(svg.contains("data-pressures=\"0.3 1 0.55\""));
+        QCOMPARE(Drawing::fromSvg(svg), QList<Stroke>({b}));
+        // its outline, for other programs, goes around the line
+        const QPainterPath o = b.outline();
+        QVERIFY(o.contains(QPointF(30, 18)));
+        QVERIFY(!o.contains(QPointF(30, 40)));
+    }
+
+    void eraserKeepsTheBrushsPressures()
+    {
+        Drawing d;
+        d.setTool(Drawing::Brush);
+        d.beginStroke({0, 10}, 0.2);
+        d.extendStroke({100, 10}, 1.0);
+        d.endStroke();
+        d.eraseAlong({50, 0}, {50, 20}, 5);
+        QCOMPARE(d.strokes().size(), 2);
+        for (const Stroke &s : d.strokes())
+            QCOMPARE(s.pressures.size(), s.points.size());
+        // pressure along the cut line, as it was there
+        QVERIFY(d.strokes().at(0).pressures.last() < 0.6);
+        QVERIFY(d.strokes().at(1).pressures.first() > 0.6);
+    }
+
+    void clearErasesAllAndCanBeUndone()
+    {
+        Drawing d;
+        draw(d, {{0, 0}, {10, 10}});
+        draw(d, {{0, 20}, {10, 30}});
+        d.clear();
+        QVERIFY(d.empty());
+        d.undo();
+        QCOMPARE(d.strokes().size(), 2);
+    }
+
+    void stylusInAWindow()
+    {
+        QQuickWindow w;
+        w.resize(200, 200);
+        auto *d = new Drawing(w.contentItem());
+        d->setSize(QSizeF(200, 200));
+        d->setEditing(true);
+        d->setTool(Drawing::Brush);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+        // through the platform's event path, as a real tablet's events come
+        auto *stylus = new QPointingDevice(QStringLiteral("test stylus"), 4242, QInputDevice::DeviceType::Stylus, QPointingDevice::PointerType::Pen,
+                                           QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1, 3);
+        QWindowSystemInterface::registerInputDevice(stylus);
+        const auto send = [&](QPointF at, qreal pressure, Qt::MouseButtons buttons) {
+            QWindowSystemInterface::handleTabletEvent(&w, stylus, at, w.mapToGlobal(at), buttons, pressure, 0, 0, 0, 0, 0);
+            QWindowSystemInterface::flushWindowSystemEvents();
+        };
+        send({20, 20}, 0.25, Qt::LeftButton);
+        send({60, 30}, 0.5, Qt::LeftButton);
+        send({100, 40}, 0.95, Qt::LeftButton);
+        send({100, 40}, 0, Qt::NoButton);
+        QCOMPARE(d->strokes().size(), 1);
+        const Stroke s = d->strokes().first();
+        QCOMPARE(s.kind, Stroke::Brush);
+        QCOMPARE(s.points.first(), QPointF(20, 20));
+        QCOMPARE(s.pressures.first(), 0.25);
+        QCOMPARE(s.pressures.last(), 0.95);
+
+        // something clickable over the drawing (a popup) keeps the stylus
+        auto *over = new QQuickItem(w.contentItem());
+        over->setPosition({150, 150});
+        over->setSize({50, 50});
+        over->setAcceptedMouseButtons(Qt::LeftButton);
+        send({170, 170}, 0.5, Qt::LeftButton);
+        send({180, 180}, 0.5, Qt::LeftButton);
+        send({180, 180}, 0, Qt::NoButton);
+        QCOMPARE(d->strokes().size(), 1);
+    }
+
     void noteLinksItsDrawing()
     {
         QTemporaryDir dir;
@@ -345,3 +470,4 @@ private Q_SLOTS:
 
 QTEST_MAIN(TestDrawing)
 #include "tst_drawing.moc"
+

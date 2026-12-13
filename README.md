@@ -87,10 +87,13 @@ your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
   few seconds.
 - Draw over the note: the brush at the end of the format bar turns the whole
   note into a sheet to draw on, over the text and everything in it (Esc or the
-  brush again goes back to writing). Pen and marker, each with its own colors
-  and three thicknesses; an eraser that takes away only what it passes over;
-  and a lasso that selects lines to move, resize by a corner, or delete (Ctrl+A
-  selects everything, Del deletes). Ctrl+Z and Ctrl+Shift+Z undo and redo. The
+  brush again goes back to writing). A pen, a brush that thickens as you slow
+  down (or as you press harder with a pen tablet) and a marker, each with its
+  own color (from a palette, or any color with the picker) and three
+  thicknesses; an eraser that takes away only what it passes over; and a lasso
+  that selects lines to move, resize by a corner, or delete (Ctrl+A selects
+  everything, Del deletes). Ctrl+Z and Ctrl+Shift+Z undo and redo; erasing
+  everything asks first, and can be undone too. The
   drawing scrolls with the text and keeps its place when the note is resized;
   drawing below the text makes the note longer.
 - The microphone records a voice note (`Voice note <date> <time>.mp3`, mono
@@ -123,7 +126,9 @@ your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
   - `Vault` finds the Obsidian vault, its attachment folder and the file an
     embed points to, and copies dropped or pasted files in.
   - `Drawing` keeps the lines drawn over a note, draws them smoothed, and
-    handles the pen, marker, eraser and lasso, with undo. It saves them as an
+    handles the pen, brush, marker, eraser and lasso, with undo. A tablet
+    pen's own events reach only the window, so it takes them there, where
+    nothing else (an open popup) is over it. It saves them as an
     SVG attachment half a second after a change (atomically) and watches it,
     so every widget showing the note draws the same.
   - `Recorder` and `AudioPlayer` run `pw-record`, and `ffmpeg` piped into
@@ -149,8 +154,8 @@ The note text, as Markdown.
 drawing links it with `drawing: "[[<note> drawing.svg]]"`: an SVG in the
 attachment folder that any program shows (Obsidian too, as a link in the
 note's properties, and it follows a rename there). Each line in it keeps the
-points it was drawn through (`data-points`), which is what the widget reads
-back. When everything is erased, the file goes to the trash and the link goes
+points it was drawn through (`data-points`; a brush also its pressures and
+width, and its outline as the path), which is what the widget reads back. When everything is erased, the file goes to the trash and the link goes
 away. Other frontmatter keys are kept as they are. New notes are named `Note <date> <time>.md` and are
 never renamed automatically. Renaming from the widget renames the file (links
 to the old name in other notes are not updated). Removing a widget does not

@@ -20,8 +20,10 @@ QQC2.AbstractButton {
 
     focusPolicy: Qt.NoFocus
     hoverEnabled: true
-    Layout.preferredWidth: Math.round(Kirigami.Units.gridUnit * 1.2)
-    Layout.preferredHeight: Layout.preferredWidth
+    implicitWidth: Math.round(Kirigami.Units.gridUnit * 1.2)
+    implicitHeight: implicitWidth
+    Layout.preferredWidth: implicitWidth
+    Layout.preferredHeight: implicitHeight
 
     QQC2.ToolTip.visible: hovered && toolTip !== ""
     QQC2.ToolTip.text: toolTip
