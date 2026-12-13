@@ -1,6 +1,6 @@
 pkgbase = plasma6-applets-smooth-sticky-notes
 	pkgdesc = Sticky notes for the KDE Plasma 6 desktop, kept as Markdown files (works with Obsidian vaults)
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://codeberg.org/Kayra5138/SmoothStickyNotes
 	arch = x86_64
@@ -16,7 +16,7 @@ pkgbase = plasma6-applets-smooth-sticky-notes
 	depends = layer-shell-qt
 	optdepends = pipewire-audio: record and play voice notes
 	optdepends = ffmpeg: play voice notes of any format, and seek in them
-	source = plasma6-applets-smooth-sticky-notes-0.2.0.tar.gz::https://codeberg.org/Kayra5138/SmoothStickyNotes/archive/v0.2.0.tar.gz
-	sha256sums = 10407baebe777a7642d4f354cd717911318065cf009bda5240088be94eaaedcd
+	source = plasma6-applets-smooth-sticky-notes-0.3.0.tar.gz::https://codeberg.org/Kayra5138/SmoothStickyNotes/archive/v0.3.0.tar.gz
+	sha256sums = 9431a4fb0b99ba4bc564e5e2024a82f79485bbbacf04df4304344899b47e8eae
 
 pkgname = plasma6-applets-smooth-sticky-notes

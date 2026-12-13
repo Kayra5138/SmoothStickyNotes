@@ -11,7 +11,7 @@ makedepends=('cmake')
 optdepends=('pipewire-audio: record and play voice notes'
             'ffmpeg: play voice notes of any format, and seek in them')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('9431a4fb0b99ba4bc564e5e2024a82f79485bbbacf04df4304344899b47e8eae')
 
 build() {
     cmake -B build -S smoothstickynotes \
