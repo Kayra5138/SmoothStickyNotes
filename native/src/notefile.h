@@ -27,6 +27,9 @@ class NoteFile : public QObject
     Q_PROPERTY(QString path READ path NOTIFY pathChanged)
     Q_PROPERTY(QString body READ body WRITE setBody NOTIFY bodyChanged)
     Q_PROPERTY(QString color READ color WRITE setColor NOTIFY colorChanged)
+    // The drawing over the note: an attachment's name ("drawing: \"[[name]]\"",
+    // a link Obsidian follows when the file is renamed); "" for none
+    Q_PROPERTY(QString drawing READ drawing WRITE setDrawing NOTIFY drawingChanged)
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY statusChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
@@ -56,6 +59,8 @@ public:
     void setBody(const QString &body);
     QString color() const { return m_note.value(QStringLiteral("color")); }
     void setColor(const QString &color);
+    QString drawing() const;
+    void setDrawing(const QString &name);
 
     Status status() const { return m_status; }
     QString errorString() const { return m_error; }
@@ -79,6 +84,7 @@ Q_SIGNALS:
     void pathChanged();
     void bodyChanged();
     void colorChanged();
+    void drawingChanged();
     void statusChanged();
     void dirtyChanged();
     void syncConflictsChanged();

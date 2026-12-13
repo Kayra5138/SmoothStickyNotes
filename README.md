@@ -85,6 +85,14 @@ your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
   typing on its line starts a new line under it. A link to a file that isn't
   there (yet: Syncthing may still be bringing it) says so and looks again every
   few seconds.
+- Draw over the note: the brush at the end of the format bar turns the whole
+  note into a sheet to draw on, over the text and everything in it (Esc or the
+  brush again goes back to writing). Pen and marker, each with its own colors
+  and three thicknesses; an eraser that takes away only what it passes over;
+  and a lasso that selects lines to move, resize by a corner, or delete (Ctrl+A
+  selects everything, Del deletes). Ctrl+Z and Ctrl+Shift+Z undo and redo. The
+  drawing scrolls with the text and keeps its place when the note is resized;
+  drawing below the text makes the note longer.
 - The microphone records a voice note (`Voice note <date> <time>.mp3`, mono
   MP3); stop attaches it, the bin discards it.
 - Lines Markdown-wise beyond the bar (code blocks, tables, rules, html) show
@@ -114,6 +122,10 @@ your home folder; `scripts/reload-plasma.sh` restarts Plasma to load it.
   - `NoteListModel` lists the folder's notes for the note list.
   - `Vault` finds the Obsidian vault, its attachment folder and the file an
     embed points to, and copies dropped or pasted files in.
+  - `Drawing` keeps the lines drawn over a note, draws them smoothed, and
+    handles the pen, marker, eraser and lasso, with undo. It saves them as an
+    SVG attachment half a second after a change (atomically) and watches it,
+    so every widget showing the note draws the same.
   - `Recorder` and `AudioPlayer` run `pw-record`, and `ffmpeg` piped into
     `pw-play`, as separate processes: no audio code runs inside plasmashell.
     `ffprobe` gives the length. Without ffmpeg, `pw-play` plays the file
@@ -133,8 +145,13 @@ The note text, as Markdown.
 ```
 
 `color` is one of `glass` (default, follows the Plasma theme), `yellow`,
-`orange`, `pink`, `purple`, `blue`, `green`, or `"#rrggbb"`. Other frontmatter
-keys are kept as they are. New notes are named `Note <date> <time>.md` and are
+`orange`, `pink`, `purple`, `blue`, `green`, or `"#rrggbb"`. A note with a
+drawing links it with `drawing: "[[<note> drawing.svg]]"`: an SVG in the
+attachment folder that any program shows (Obsidian too, as a link in the
+note's properties, and it follows a rename there). Each line in it keeps the
+points it was drawn through (`data-points`), which is what the widget reads
+back. When everything is erased, the file goes to the trash and the link goes
+away. Other frontmatter keys are kept as they are. New notes are named `Note <date> <time>.md` and are
 never renamed automatically. Renaming from the widget renames the file (links
 to the old name in other notes are not updated). Removing a widget does not
 delete its file.
@@ -156,6 +173,10 @@ QT_QPA_PLATFORM=offscreen build/tst_noteeditor
 
 ```bash
 QT_QPA_PLATFORM=offscreen build/tst_notefile
+```
+
+```bash
+QT_QPA_PLATFORM=offscreen build/tst_drawing
 ```
 
 ```bash

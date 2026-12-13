@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as Kirigami
 import StickyNotes.Core
 import "../../../applet/contents/ui" as UI
 import "../../../applet/contents/ui/Time.js" as Time
@@ -119,6 +120,7 @@ Item {
         }
 
         function init() {
+            card.stopDrawing();
             if (editor.activeFocus)
                 editor.focus = false;
             show(groceries);
@@ -360,6 +362,149 @@ Item {
             const lateEditor = find(late, "editor");
             tryCompare(lateEditor, "text", "Groceries\nmilk\nbread\n\nCall mom");
             late.destroy();
+        }
+
+        // --- drawing ------------------------------------------------------
+        function drawLine(item, from, to) {
+            mousePress(item, from.x, from.y, Qt.LeftButton);
+            const steps = 8;
+            for (let i = 1; i <= steps; ++i)
+                mouseMove(item, from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps, -1, Qt.LeftButton);
+            mouseRelease(item, to.x, to.y, Qt.LeftButton);
+        }
+        // A bar that slides open: shown, and done sliding
+        function opened(bar) {
+            tryVerify(() => bar.visible);
+            wait(Kirigami.Units.shortDuration + 50);
+            tryVerify(() => bar.height === bar.implicitHeight);
+        }
+        function startDrawing() {
+            clickAt(0);
+            opened(find(card, "formatBar"));
+            mouseClick(find(card, "drawButton"));
+            tryCompare(card, "drawMode", true);
+            const layer = find(card, "drawing");
+            layer.saveDelay = 30;
+            layer.tool = Drawing.Pen;
+            opened(find(card, "drawBar"));
+            return layer;
+        }
+
+        function test_draw_over_the_text() {
+            show(groceries);
+            const layer = startDrawing();
+            tryVerify(() => !find(card, "formatBar").visible);
+            // across the text: the text stays as it was
+            drawLine(layer, Qt.point(20, 20), Qt.point(200, 60));
+            compare(layer.count, 1);
+            tryVerify(() => note.drawing !== "");
+            compare(note.drawing, NoteStore.titleOf(note.fileName) + " drawing.svg");
+            const file = Vault.resolve(note.drawing, NoteStore.folder);
+            verify(file.indexOf("/_ekler/") > 0, file);
+            compare(noteEditor.markdown(), groceries);
+            saved(groceries);
+
+            // Esc: back to writing
+            keyClick(Qt.Key_Escape);
+            tryCompare(card, "drawMode", false);
+            tryVerify(() => editor.activeFocus);
+            verify(layer.visible); // the drawing still shows
+        }
+
+        function test_drawing_follows_the_note() {
+            show("one line");
+            const layer = startDrawing();
+            drawLine(layer, Qt.point(20, 20), Qt.point(120, 30));
+            tryVerify(() => note.drawing !== "");
+            const name = note.fileName;
+            // another note has none; coming back shows it again
+            note.fileName = NoteStore.createNote("yellow");
+            tryCompare(layer, "count", 0);
+            note.fileName = name;
+            tryCompare(layer, "count", 1);
+            keyClick(Qt.Key_Escape);
+        }
+
+        function test_drawing_below_the_text_makes_room() {
+            show("short");
+            const layer = startDrawing();
+            const before = editor.height;
+            drawLine(layer, Qt.point(30, before - 10), Qt.point(60, before + 200));
+            tryVerify(() => editor.height >= layer.extentBottom + 1, 1000, "editor " + editor.height + " drawing " + layer.extentBottom);
+            verify(editor.height > before);
+            keyClick(Qt.Key_Escape);
+        }
+
+        function test_eraser_and_undo() {
+            show("erase me");
+            const layer = startDrawing();
+            drawLine(layer, Qt.point(20, 80), Qt.point(220, 80));
+            compare(layer.count, 1);
+            mouseClick(find(card, "eraserTool"));
+            compare(layer.tool, Drawing.Eraser);
+            drawLine(layer, Qt.point(120, 50), Qt.point(120, 110));
+            compare(layer.count, 2); // cut in two
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            compare(layer.count, 1);
+            keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+            compare(layer.count, 2);
+            keyClick(Qt.Key_Escape);
+        }
+
+        function test_select_move_and_resize() {
+            show("move it");
+            const layer = startDrawing();
+            drawLine(layer, Qt.point(40, 60), Qt.point(100, 90));
+            const bottom = layer.extentBottom;
+            mouseClick(find(card, "selectTool"));
+            // a lasso around it
+            mousePress(layer, 30, 50, Qt.LeftButton);
+            for (const p of [[110, 50], [110, 100], [30, 100], [30, 52]])
+                mouseMove(layer, p[0], p[1], -1, Qt.LeftButton);
+            mouseRelease(layer, 30, 52, Qt.LeftButton);
+            verify(layer.hasSelection);
+            verify(find(card, "deleteSelection").visible);
+            // dragged from inside its frame: it moves
+            drawLine(layer, Qt.point(70, 75), Qt.point(70, 115));
+            tryVerify(() => Math.abs(layer.extentBottom - (bottom + 40)) < 0.5, 1000, "bottom " + layer.extentBottom);
+            // pulled by its bottom-right corner: it grows
+            const right = 100 + 1.5 + 4, low = layer.extentBottom + 4;
+            drawLine(layer, Qt.point(right, low), Qt.point(right + 60, low + 60));
+            verify(layer.extentBottom > bottom + 60, "bottom " + layer.extentBottom);
+            // Delete takes it away; undo brings it back
+            keyClick(Qt.Key_Delete);
+            compare(layer.count, 0);
+            keyClick(Qt.Key_Z, Qt.ControlModifier);
+            compare(layer.count, 1);
+            keyClick(Qt.Key_Escape); // the selection
+            keyClick(Qt.Key_Escape); // drawing mode
+            tryCompare(card, "drawMode", false);
+        }
+
+        function test_draw_bar_colors_and_thickness() {
+            show("colors");
+            const layer = startDrawing();
+            compare(layer.tool, Drawing.Pen);
+            // each opens its choices over the bar
+            mouseClick(find(card, "inkButton"));
+            const inks = find(card, "inkPopup");
+            tryVerify(() => inks.opened);
+            mouseClick(find(card, "inkSwatch1"));
+            verify(Qt.colorEqual(layer.color, "#e5484d"));
+            tryVerify(() => !inks.visible);
+            mouseClick(find(card, "thicknessButton"));
+            const sizes = find(card, "thicknessPopup");
+            tryVerify(() => sizes.opened);
+            mouseClick(find(card, "thickness2"));
+            compare(layer.thickness, 2);
+            tryVerify(() => !sizes.visible);
+            mouseClick(find(card, "markerTool"));
+            verify(Qt.colorEqual(layer.color, "#f5c400"));
+            compare(layer.thickness, 1);
+            mouseClick(find(card, "penTool"));
+            verify(Qt.colorEqual(layer.color, "#e5484d"));
+            mouseClick(find(card, "doneDrawing"));
+            tryCompare(card, "drawMode", false);
         }
 
         function test_time_format() {

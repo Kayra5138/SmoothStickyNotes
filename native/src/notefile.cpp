@@ -140,6 +140,31 @@ void NoteFile::setColor(const QString &color)
         save();
 }
 
+QString NoteFile::drawing() const
+{
+    QString name = m_note.value(QStringLiteral("drawing")).trimmed();
+    if (name.startsWith(QLatin1String("[[")) && name.endsWith(QLatin1String("]]")))
+        name = name.mid(2, name.size() - 4);
+    return name.section(u'|', 0, 0).trimmed();
+}
+
+void NoteFile::setDrawing(const QString &name)
+{
+    if (name == drawing())
+        return;
+    if (name.isEmpty()) {
+        m_note.removeValue(QStringLiteral("drawing"));
+    } else {
+        // quoted: YAML would read a bare [[…]] as a list
+        const QChar q = name.contains(u'"') ? u'\'' : u'"';
+        m_note.setValue(QStringLiteral("drawing"), q + QLatin1String("[[") + name + QLatin1String("]]") + q);
+    }
+    Q_EMIT drawingChanged();
+    setDirty(true);
+    if (m_status == Ready || m_status == Error)
+        save();
+}
+
 void NoteFile::scheduleLoad()
 {
     m_loadTimer.start();
@@ -166,6 +191,7 @@ void NoteFile::load()
         m_diskHash.clear();
         Q_EMIT bodyChanged();
         Q_EMIT colorChanged();
+        Q_EMIT drawingChanged();
         Q_EMIT reloaded();
         setDirty(false);
         setStatus(Idle);
@@ -182,6 +208,7 @@ void NoteFile::load()
         m_diskHash.clear();
         Q_EMIT bodyChanged();
         Q_EMIT colorChanged();
+        Q_EMIT drawingChanged();
         Q_EMIT reloaded();
         setDirty(false);
         if (!error.isEmpty())
@@ -196,6 +223,7 @@ void NoteFile::load()
 void NoteFile::apply(const QByteArray &bytes)
 {
     const QString oldColor = color();
+    const QString oldDrawing = drawing();
     m_note = NoteText::parse(QString::fromUtf8(bytes));
     m_diskHash = sha1(bytes);
     m_pendingDisk.clear();
@@ -207,6 +235,8 @@ void NoteFile::apply(const QByteArray &bytes)
     Q_EMIT reloaded();
     if (color() != oldColor)
         Q_EMIT colorChanged();
+    if (drawing() != oldDrawing)
+        Q_EMIT drawingChanged();
 }
 
 void NoteFile::watch()

@@ -25,6 +25,7 @@ set(BACKEND_SOURCES
     src/mdline.h src/mdline.cpp
     src/noteeditor.h src/noteeditor.cpp
     src/placement.h src/placement.cpp
+    src/drawing.h src/drawing.cpp
 )
 
 # --- QML plugin: import StickyNotes.Core -------------------------------------
@@ -70,3 +71,8 @@ qt_add_executable(tst_noteeditor tests/tst_noteeditor.cpp ${BACKEND_SOURCES})
 target_include_directories(tst_noteeditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(tst_noteeditor PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test LayerShellQt::Interface)
 add_test(NAME tst_noteeditor COMMAND tst_noteeditor)
+
+qt_add_executable(tst_drawing tests/tst_drawing.cpp ${BACKEND_SOURCES})
+target_include_directories(tst_drawing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tst_drawing PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test LayerShellQt::Interface)
+add_test(NAME tst_drawing COMMAND tst_drawing)

@@ -14,7 +14,7 @@ GENERATOR="Unix Makefiles"
 command -v ninja >/dev/null 2>&1 && GENERATOR="Ninja"
 [ -f "$ROOT/build/CMakeCache.txt" ] || cmake -S "$ROOT" -B "$ROOT/build" -G "$GENERATOR" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/build"
-for t in tst_mdline tst_notefile tst_noteeditor; do
+for t in tst_mdline tst_notefile tst_noteeditor tst_drawing; do
     QT_QPA_PLATFORM=offscreen "$ROOT/build/$t" -silent
 done
 "$ROOT/native/tests/run-qml-tests.sh" -silent

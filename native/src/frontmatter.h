@@ -21,4 +21,5 @@ struct NoteText
 
     QString value(const QString &key) const;
     void setValue(const QString &key, const QString &value);
+    void removeValue(const QString &key);
 };

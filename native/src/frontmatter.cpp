@@ -110,3 +110,13 @@ void NoteText::setValue(const QString &key, const QString &value)
     frontLines << line;
     hasFrontmatter = true;
 }
+
+void NoteText::removeValue(const QString &key)
+{
+    for (qsizetype i = 0; i < frontLines.size(); ++i) {
+        if (lineKey(frontLines.at(i)) == key) {
+            frontLines.removeAt(i);
+            return;
+        }
+    }
+}

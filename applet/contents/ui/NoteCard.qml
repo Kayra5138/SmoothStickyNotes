@@ -59,6 +59,8 @@ Item {
 
     // The next note that loads gets the cursor (a new note)
     property bool editOnLoad: false
+    // Drawing over the note instead of writing in it
+    property bool drawMode: false
     // The note the editor holds; its changes go back only to that one
     property string loadedPath: ""
     // While writing: the format bar shows. It outlives a moment without focus,
@@ -218,7 +220,7 @@ Item {
     // they are open (in its window's coordinates)
     readonly property var inputRects: {
         const rects = [Qt.rect(card.x, card.y, card.width, card.height)];
-        for (const p of [colorPopup, picker, linkCard, linkEditor, formatBar.headingMenu]) {
+        for (const p of [colorPopup, picker, linkCard, linkEditor, formatBar.headingMenu, drawBar.inkPopup, drawBar.thicknessPopup]) {
             if (p.visible && p.parent) {
                 const at = p.parent.mapToItem(null, p.x, p.y);
                 rects.push(Qt.rect(at.x, at.y, p.width, p.height));
@@ -352,6 +354,20 @@ Item {
     function attach(result) {
         insertEmbeds(result.embeds);
         attachError = result.error;
+    }
+
+    function startDrawing() {
+        editor.deselect();
+        drawMode = true;
+        drawLayer.forceActiveFocus();
+    }
+
+    function stopDrawing() {
+        if (!drawMode)
+            return;
+        drawMode = false;
+        drawLayer.save();
+        editor.forceActiveFocus();
     }
 
     function startRename() {
@@ -654,10 +670,12 @@ Item {
                             swatchColor: card.swatchColor
                             onPicked: name => {
                                 close();
+                                drawLayer.save(); // still the old note's
                                 card.openNote(name);
                             }
                             onNewNote: {
                                 close();
+                                drawLayer.save();
                                 card.editOnLoad = true;
                                 card.newNote();
                             }
@@ -827,7 +845,8 @@ Item {
                     leftPadding: card.textMargin
                     rightPadding: card.textMargin
                     topPadding: Kirigami.Units.smallSpacing * 2
-                    bottomPadding: card.textMargin
+                    // and room below the text for lines drawn further down
+                    bottomPadding: Math.max(card.textMargin, drawLayer.extentBottom + card.textMargin - topPadding - contentHeight)
                     enabled: card.note && card.note.status !== NoteFile.Idle
 
                     NoteEditor {
@@ -921,6 +940,35 @@ Item {
                         }
                     }
 
+                    // the drawing, over the text and everything in it
+                    Drawing {
+                        id: drawLayer
+                        objectName: "drawing"
+                        width: editor.width
+                        height: Math.max(editor.height, scroll.height)
+                        z: 2
+                        visible: !empty || editing
+                        editing: card.drawMode
+                        notesFolder: NoteStore.folder
+                        target: card.note ? card.note.drawing : ""
+                        newName: card.note ? NoteStore.titleOf(card.note.fileName) + " drawing.svg" : "Drawing.svg"
+                        ink: card.ink
+                        accent: card.accent
+                        onCreated: name => {
+                            if (card.note)
+                                card.note.drawing = name;
+                        }
+                        onRemoved: {
+                            if (card.note)
+                                card.note.drawing = "";
+                        }
+                        onExitRequested: card.stopDrawing()
+                        onErrorStringChanged: {
+                            if (errorString !== "")
+                                card.attachError = errorString;
+                        }
+                    }
+
                     Component.onCompleted: {
                         card.loadNote();
                         // recordings a shell left behind when it went away
@@ -942,7 +990,7 @@ Item {
                 id: formatBar
                 objectName: "formatBar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: card.writing ? implicitHeight : 0
+                Layout.preferredHeight: card.writing && !card.drawMode ? implicitHeight : 0
                 Layout.rightMargin: card.canPlace ? grip.width : 0
                 visible: Layout.preferredHeight > 0
                 looks: card.looks
@@ -950,8 +998,27 @@ Item {
                 onFormat: f => card.applyFormat(f)
                 onBlockType: t => card.applyBlockType(t)
                 onLink: card.editLink()
+                onDraw: card.startDrawing()
                 onMenuClosed: editor.forceActiveFocus()
                 onTouched: editor.forceActiveFocus()
+
+                Behavior on Layout.preferredHeight {
+                    NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
+                }
+            }
+
+            // --- tools, while drawing --------------------------------------
+            DrawBar {
+                id: drawBar
+                objectName: "drawBar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: card.drawMode ? implicitHeight : 0
+                Layout.rightMargin: card.canPlace ? grip.width : 0
+                visible: Layout.preferredHeight > 0
+                drawing: drawLayer
+                ink: card.ink
+                onDone: card.stopDrawing()
+                onTouched: drawLayer.forceActiveFocus()
 
                 Behavior on Layout.preferredHeight {
                     NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }

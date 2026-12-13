@@ -21,6 +21,8 @@ Flickable {
     signal format(int format)
     signal blockType(string type)
     signal link()
+    // drawing mode, over the whole note
+    signal draw()
     signal menuClosed()
     // a button is pressed: the text should have the focus back (on the
     // desktop, a click in a widget can hand the focus to the widget itself)
@@ -158,6 +160,22 @@ Flickable {
             on: bar.looks.quote === true
             toolTip: "Quote"
             onClicked: bar.blockType("quote")
+        }
+
+        Rectangle {
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: Kirigami.Units.gridUnit
+            Layout.leftMargin: Kirigami.Units.smallSpacing
+            Layout.rightMargin: Kirigami.Units.smallSpacing
+            color: Qt.rgba(bar.ink.r, bar.ink.g, bar.ink.b, 0.2)
+        }
+
+        FormatButton {
+            objectName: "drawButton"
+            iconName: "draw-brush"
+            ink: bar.ink
+            toolTip: "Draw"
+            onClicked: bar.draw()
         }
     }
 }
